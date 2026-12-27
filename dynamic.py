@@ -107,11 +107,17 @@ def select_events(
     sig_n = max(0, int(settings.events_inject_sig))
     window_seconds = max(0.0, float(settings.events_sig_window_days)) * DAY_SECONDS
     earliest = int(now) - int(window_seconds)
+    # 事件分层：窗口内事件 + 全部置顶事件（置顶不受显著事件时间窗限制）；
+    # 显著事件排序优先 置顶 > 重要 > 变化幅度 > 时间。
     significant = [
-        e for e in allowed if int(e.get("created_at") or 0) >= earliest
+        e
+        for e in allowed
+        if int(e.get("created_at") or 0) >= earliest or int(e.get("pinned") or 0)
     ]
     significant.sort(
         key=lambda e: (
+            int(e.get("pinned") or 0),
+            int(e.get("importance") or 0),
             abs(float(e.get("fav_delta") or 0)),
             int(e.get("created_at") or 0),
             int(e.get("id") or 0),

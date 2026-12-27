@@ -63,7 +63,9 @@ CREATE TABLE IF NOT EXISTS events (
     int_delta REAL NOT NULL DEFAULT 0,
     scope TEXT NOT NULL DEFAULT 'group' CHECK (scope IN ('private', 'group')),
     umo TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    importance INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, created_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS judgments (
@@ -146,6 +148,24 @@ _USER_WRITABLE_COLUMNS = frozenset(
 )
 
 _EVENT_SCOPES = frozenset({"private", "group"})
+
+# 事件分层（v2.1.1）：明显事件自动标记「重要」；重要/置顶近事不随 events_keep 滚动消失，
+# 只受单用户核心近事总上限约束（置顶优先保留）。
+EVENTS_IMPORTANT_FAV_ABS = 3.0
+EVENTS_IMPORTANT_INT_ABS = 2.0
+EVENTS_CORE_KEEP = 120
+
+
+def auto_event_importance(fav_delta: Any, int_delta: Any) -> int:
+    """按本轮好感/亲密变化幅度判定近事是否「重要」（1 重要 / 0 普通）。"""
+    try:
+        fav = abs(float(fav_delta or 0))
+        intim = abs(float(int_delta or 0))
+    except (TypeError, ValueError):
+        return 0
+    if fav >= EVENTS_IMPORTANT_FAV_ABS or intim >= EVENTS_IMPORTANT_INT_ABS:
+        return 1
+    return 0
 
 
 def _ts(now: int | float | None) -> int:
@@ -244,7 +264,7 @@ class Store:
             return set()
 
     def _ensure_daily_columns_locked(self) -> None:
-        """v2 增量列补齐（幂等）：J1 观察字段与短期余温字段。"""
+        """v2 增量列补齐（幂等）：J1 观察字段、短期余温字段、事件分层字段。"""
         cols = self._columns_locked(self._con, "daily_stats")
         if cols:
             if "identity_hits" not in cols:
@@ -264,6 +284,24 @@ class Store:
             if "residual_until" not in user_cols:
                 self._con.execute(
                     "ALTER TABLE users ADD COLUMN residual_until INTEGER NOT NULL DEFAULT 0"
+                )
+        event_cols = self._columns_locked(self._con, "events")
+        if event_cols:
+            added_importance = "importance" not in event_cols
+            if added_importance:
+                self._con.execute(
+                    "ALTER TABLE events ADD COLUMN importance INTEGER NOT NULL DEFAULT 0"
+                )
+            if "pinned" not in event_cols:
+                self._con.execute(
+                    "ALTER TABLE events ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+                )
+            if added_importance:
+                # 只为旧事件做一次回溯分层：达到明显幅度的历史近事补标重要
+                self._con.execute(
+                    "UPDATE events SET importance = 1 WHERE importance = 0 "
+                    "AND (ABS(fav_delta) >= ? OR ABS(int_delta) >= ?)",
+                    (EVENTS_IMPORTANT_FAV_ABS, EVENTS_IMPORTANT_INT_ABS),
                 )
 
     def _migrate_v1_to_v2_locked(self) -> None:
@@ -481,19 +519,31 @@ class Store:
         kind: str = "事件",
         created_at: int | float | None = None,
         keep: int | None = None,
+        importance: int | None = None,
+        pinned: int = 0,
     ) -> int:
-        """写入事件；keep 给定时按该用户滚动保留最近 keep 条。"""
+        """写入事件；keep 给定时按该用户滚动保留（重要/置顶近事不随滚动消失）。
+
+        importance 为 None 时按变化幅度自动判定（|fav|>=3 或 |int|>=2 → 1）。
+        """
         uid = _require_user_id(user_id)
         if scope not in _EVENT_SCOPES:
             raise ValueError("scope 只能是 private 或 group")
         # 存储层兜底：事件文本上限 30 字（PLAN 第 3 节）
         event_text = str(text or "")[:30]
         ts = _ts(created_at)
+        imp = (
+            auto_event_importance(fav_delta, int_delta)
+            if importance is None
+            else (1 if int(importance) else 0)
+        )
+        pin = 1 if int(pinned or 0) else 0
         with self._lock:
             cur = self._con.execute(
                 """INSERT INTO events
-                   (user_id, kind, text, fav_delta, int_delta, scope, umo, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (user_id, kind, text, fav_delta, int_delta, scope, umo, created_at,
+                    importance, pinned)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     uid,
                     str(kind or "事件"),
@@ -503,6 +553,8 @@ class Store:
                     scope,
                     str(umo or ""),
                     ts,
+                    imp,
+                    pin,
                 ),
             )
             event_id = int(cur.lastrowid)
@@ -518,18 +570,36 @@ class Store:
                 "DELETE FROM events WHERE user_id = ?", (user_id,)
             )
             return cur.rowcount
+        removed = 0
+        # 普通近事：滚动保留最近 keep 条
         cur = self._con.execute(
             """DELETE FROM events
                WHERE user_id = ?
+                 AND pinned = 0 AND importance = 0
                  AND id NOT IN (
                      SELECT id FROM events
-                     WHERE user_id = ?
+                     WHERE user_id = ? AND pinned = 0 AND importance = 0
                      ORDER BY created_at DESC, id DESC
                      LIMIT ?
                  )""",
             (user_id, user_id, keep),
         )
-        return cur.rowcount
+        removed += int(cur.rowcount or 0)
+        # 重要 / 置顶近事：不随滚动消失，只受核心总上限约束（置顶优先保留）
+        cur = self._con.execute(
+            """DELETE FROM events
+               WHERE user_id = ?
+                 AND (pinned = 1 OR importance <> 0)
+                 AND id NOT IN (
+                     SELECT id FROM events
+                     WHERE user_id = ? AND (pinned = 1 OR importance <> 0)
+                     ORDER BY pinned DESC, created_at DESC, id DESC
+                     LIMIT ?
+                 )""",
+            (user_id, user_id, EVENTS_CORE_KEEP),
+        )
+        removed += int(cur.rowcount or 0)
+        return removed
 
     def prune_events(self, user_id: str, keep: int) -> int:
         """把某人的事件裁剪到最近 keep 条，返回删除条数。"""
@@ -540,9 +610,9 @@ class Store:
         return n
 
     def list_events(
-        self, user_id: str, limit: int = 60
+        self, user_id: str, limit: int = 60, *, include_pinned: bool = False
     ) -> list[dict[str, Any]]:
-        """按时间倒序列出某人的事件。"""
+        """按时间倒序列出某人的事件；include_pinned 时额外补入最近窗口外的置顶事件。"""
         uid = _require_user_id(user_id)
         limit = max(1, int(limit))
         with self._lock:
@@ -551,7 +621,46 @@ class Store:
                    ORDER BY created_at DESC, id DESC LIMIT ?""",
                 (uid, limit),
             ).fetchall()
-        return [dict(r) for r in rows]
+            if not include_pinned:
+                return [dict(r) for r in rows]
+            seen = {int(r["id"]) for r in rows}
+            out = [dict(r) for r in rows]
+            extra = self._con.execute(
+                """SELECT * FROM events WHERE user_id = ? AND pinned = 1
+                   ORDER BY created_at DESC, id DESC""",
+                (uid,),
+            ).fetchall()
+            for r in extra:
+                if int(r["id"]) not in seen:
+                    out.append(dict(r))
+                    seen.add(int(r["id"]))
+        return out
+
+    def set_event_pinned(
+        self, user_id: str, event_id: int | str, pinned: bool
+    ) -> dict[str, Any] | None:
+        """置顶 / 取消置顶某人的一条近事；不存在或不属于该用户返回 None。"""
+        uid = _require_user_id(user_id)
+        if isinstance(event_id, bool):
+            raise ValueError("event_id 必须是正整数")
+        try:
+            eid = int(str(event_id).strip())
+        except (TypeError, ValueError):
+            raise ValueError("event_id 必须是正整数") from None
+        if eid <= 0:
+            raise ValueError("event_id 必须是正整数")
+        with self._lock:
+            cur = self._con.execute(
+                "UPDATE events SET pinned = ? WHERE id = ? AND user_id = ?",
+                (1 if pinned else 0, eid, uid),
+            )
+            self._commit_locked()
+            if int(cur.rowcount or 0) <= 0:
+                return None
+            row = self._con.execute(
+                "SELECT * FROM events WHERE id = ? AND user_id = ?", (eid, uid)
+            ).fetchone()
+        return dict(row) if row is not None else None
 
     def delete_event(self, user_id: str, event_id: int | str) -> bool:
         """只删除属于该用户的指定事件；不存在/属于他人返回 False（幂等）。"""

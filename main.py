@@ -399,7 +399,9 @@ class BondPlugin(Star):
                 user = self.store.get_user(sender)
                 if user is not None:
                     events = self.store.list_events(
-                        sender, limit=max(60, int(settings.events_keep))
+                        sender,
+                        limit=max(60, int(settings.events_keep)),
+                        include_pinned=True,
                     )
             except Exception as e:
                 logger.warning(f"[bond] 读取关系档案失败，按无档案注入动态行: {e}")
@@ -711,6 +713,7 @@ class BondPlugin(Star):
             (f"{prefix}/adjust/<path:payload>", self.api_adjust, ["POST"], "数值调整"),
             (f"{prefix}/update/<path:payload>", self.api_update, ["POST"], "编辑定位与印象"),
             (f"{prefix}/delete_event/<path:payload>", self.api_delete_event, ["POST"], "删除单条近事"),
+            (f"{prefix}/pin_event/<path:payload>", self.api_pin_event, ["POST"], "置顶/取消置顶近事"),
             (f"{prefix}/reset/<path:payload>", self.api_reset, ["POST"], "重置关系档案"),
             (f"{prefix}/backups/<limit>", self.api_backups, ["GET"], "备份快照列表"),
             (f"{prefix}/backup_create/<path:payload>", self.api_backup_create, ["POST"], "创建备份快照"),
@@ -780,7 +783,7 @@ class BondPlugin(Star):
                     "familiarity": anchor_phrase(
                         float(user.get("intim") or 0), settings.familiarity_anchors
                     ),
-                    "events": self.store.list_events(uid, limit=30),
+                    "events": self.store.list_events(uid, limit=30, include_pinned=True),
                     "stage_log": self.store.list_stage_log(uid, limit=30),
                     "judgments": self.store.list_judgments(uid, limit=30),
                     "decays": self.store.list_decay_log(uid, limit=30),
@@ -866,6 +869,25 @@ class BondPlugin(Star):
             return self._ok(
                 {"deleted": bool(deleted), "user_id": uid, "event_id": event_id}
             )
+        except Exception as e:
+            return self._err(str(e))
+
+    async def api_pin_event(self, payload: str = "", **kwargs: Any) -> dict[str, Any]:
+        """置顶 / 取消置顶某条近事（置顶事件不随滚动消失且优先进入注入）。"""
+        try:
+            if self.store is None:
+                return self._err("存储未初始化")
+            data = self._decode_payload(payload)
+            uid = parse_user_id(str(data.get("user_id") or ""))
+            if "event_id" not in data:
+                return self._err("缺少事件 ID event_id")
+            pinned = data.get("pinned", True)
+            if not isinstance(pinned, bool):
+                return self._err("pinned 必须是 true/false")
+            ev = self.store.set_event_pinned(uid, data.get("event_id"), pinned)
+            if ev is None:
+                return self._err("未找到该用户的这条近事")
+            return self._ok({"user_id": uid, "event": ev, "pinned": pinned})
         except Exception as e:
             return self._err(str(e))
 
@@ -993,7 +1015,11 @@ class BondPlugin(Star):
             policy = policy_for(settings.mode)
             user = self.store.get_user(uid)
             events = (
-                self.store.list_events(uid, limit=max(60, int(settings.events_keep)))
+                self.store.list_events(
+                    uid,
+                    limit=max(60, int(settings.events_keep)),
+                    include_pinned=True,
+                )
                 if user is not None
                 else []
             )

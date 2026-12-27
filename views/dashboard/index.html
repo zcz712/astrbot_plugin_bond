@@ -55,6 +55,8 @@ tr.click:hover{background:var(--bg)}
 .badge.group{background:#1e3a8a22;color:#3b82f6}
 .badge.missed{background:#7f1d1d22;color:#dc2626}
 .badge.valid{background:#065f4622;color:#059669}
+.badge.pin{background:#92400e22;color:var(--amber)}
+.badge.important{background:#065f4622;color:var(--green)}
 .list-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 2px;border-bottom:1px solid var(--line)}
 .list-row:last-child{border-bottom:none}
 .list-row .grow{flex:1;min-width:120px;word-break:break-word}
@@ -586,13 +588,20 @@ function renderDetailEvents() {
     return order === "asc" ? (ta - tb || ia - ib) : (tb - ta || ib - ia);
   });
   if (!list.length) { box.innerHTML = "<div class=\"muted small\">暂无近事。</div>"; return; }
-  box.innerHTML = list.map((e) => "<div class=\"list-row\" data-event-id=\"" + esc(e.id) + "\">"
-    + detailScopeBadge(e.scope)
-    + "<span class=\"small muted mono\">" + fmtTime(e.created_at) + "</span>"
-    + "<span class=\"grow\">" + esc(e.text || "") + "</span>"
-    + "<span class=\"num small muted\">好感 " + signed(e.fav_delta) + "｜亲密 " + signed(e.int_delta) + "</span>"
-    + "<button class=\"del-ev-btn\" data-id=\"" + esc(e.id) + "\">删除</button>"
-    + "</div>").join("");
+  box.innerHTML = list.map((e) => {
+    const pinned = Number(e.pinned || 0) ? 1 : 0;
+    const important = Number(e.importance || 0) ? 1 : 0;
+    const marks = (pinned ? "<span class=\"badge pin\">置顶</span>" : "")
+      + (important ? "<span class=\"badge important\">重要</span>" : "");
+    return "<div class=\"list-row\" data-event-id=\"" + esc(e.id) + "\">"
+      + detailScopeBadge(e.scope)
+      + "<span class=\"small muted mono\">" + fmtTime(e.created_at) + "</span>"
+      + "<span class=\"grow\">" + marks + esc(e.text || "") + "</span>"
+      + "<span class=\"num small muted\">好感 " + signed(e.fav_delta) + "｜亲密 " + signed(e.int_delta) + "</span>"
+      + "<button class=\"pin-ev-btn\" data-id=\"" + esc(e.id) + "\" data-pinned=\"" + pinned + "\">" + (pinned ? "取消置顶" : "置顶") + "</button>"
+      + "<button class=\"del-ev-btn\" data-id=\"" + esc(e.id) + "\">删除</button>"
+      + "</div>";
+  }).join("");
 }
 function renderDetailJudgments(d) {
   const box = $("#detail-judgments");
@@ -656,6 +665,16 @@ async function deleteDetailEvent(eventId, anchor) {
     await loadUsers();
     STATE.loaded.stats = false;
   } catch (e) { showErr("删除失败：" + (e && e.message ? e.message : e)); }
+}
+async function pinDetailEvent(eventId, pinned, anchor) {
+  clearErr();
+  const uid = String($("#adj-uid").value || STATE.selectedUid || "").trim();
+  if (!uid) { showErr("请先读取档案"); return; }
+  try {
+    await api("pin_event/" + b64url(JSON.stringify({ user_id: uid, event_id: Number(eventId), pinned: !!pinned })), "POST", {});
+    toast(pinned ? "✅ 已置顶该条近事（不随滚动消失）" : "已取消置顶", anchor);
+    await loadUser(uid);
+  } catch (e) { showErr("置顶失败：" + (e && e.message ? e.message : e)); }
 }
 async function loadUser(uid) {
   clearErr();
@@ -810,7 +829,7 @@ function renderEvents() {
   $("#events-body").innerHTML = list.map((e) => "<tr>"
     + "<td class=\"small muted\">" + fmtTime(e.created_at) + "</td>"
     + "<td class=\"mono\">" + esc(e.user_id) + "</td>"
-    + "<td>" + esc(e.text) + "</td>"
+    + "<td>" + (Number(e.pinned || 0) ? "<span class=\"badge pin\">置顶</span>" : "") + (Number(e.importance || 0) ? "<span class=\"badge important\">重要</span>" : "") + esc(e.text) + "</td>"
     + "<td class=\"num\">" + signed(e.fav_delta) + "</td>"
     + "<td class=\"num\">" + signed(e.int_delta) + "</td>"
     + "<td><span class=\"badge " + (e.scope === "private" ? "private" : "group") + "\">" + (e.scope === "private" ? "私聊" : "群聊") + "</span></td>"
@@ -1460,8 +1479,12 @@ $("#adj-reset").addEventListener("click", resetRelation);
 $("#preview-run").addEventListener("click", runPreview);
 $("#event-order").addEventListener("change", renderDetailEvents);
 $("#detail-events").addEventListener("click", (ev) => {
-  const btn = ev.target.closest ? ev.target.closest(".del-ev-btn") : null;
+  const btn = ev.target.closest ? ev.target.closest(".del-ev-btn, .pin-ev-btn") : null;
   if (!btn) return;
+  if (btn.classList.contains("pin-ev-btn")) {
+    pinDetailEvent(btn.dataset.id, btn.dataset.pinned !== "1", btn);
+    return;
+  }
   deleteDetailEvent(btn.dataset.id, btn);
 });
 $("#events-refresh").addEventListener("click", loadEvents);
