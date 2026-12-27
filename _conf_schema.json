@@ -1,0 +1,313 @@
+{
+    "mode": {
+        "description": "运行模式",
+        "hint": "off=关（不注入、不剥离、不改状态）；observe=观察（注入固定说明并剥离记账，不注入动态行、不改状态）；active=生效。可写 off/observe/active 或 关/观察/生效；未知值按观察处理。",
+        "type": "string",
+        "default": "observe"
+    },
+    "stage_names": {
+        "description": "阶段名列表（从低到高）",
+        "hint": "第一个是未达任何门槛时的初始阶段；其余顺序与 thresholds 的键对应。",
+        "type": "list",
+        "default": [
+            "陌生人",
+            "听众",
+            "朋友",
+            "挚友",
+            "重要的人"
+        ]
+    },
+    "thresholds": {
+        "description": "各阶段门槛",
+        "hint": "键为阶段名，值为该阶段的好感/亲密双门槛（同时满足才晋级）。",
+        "type": "dict",
+        "default": {
+            "听众": {
+                "fav": 5,
+                "intim": 3
+            },
+            "朋友": {
+                "fav": 20,
+                "intim": 15
+            },
+            "挚友": {
+                "fav": 40,
+                "intim": 45
+            },
+            "重要的人": {
+                "fav": 60,
+                "intim": 75
+            }
+        }
+    },
+    "stage_buffer": {
+        "description": "阶段降级缓冲值",
+        "hint": "好感或亲密低于门槛减该值，且持续满 demotion_delay_days 天才降级。",
+        "type": "int",
+        "default": 5
+    },
+    "demotion_delay_days": {
+        "description": "阶段降级迟滞天数",
+        "hint": "不满足门槛持续满这么多天才降级；期间恢复则计时清零。",
+        "type": "int",
+        "default": 7
+    },
+    "fav_change_min": {
+        "description": "单轮好感变化下限",
+        "type": "int",
+        "default": -5
+    },
+    "fav_change_max": {
+        "description": "单轮好感变化上限",
+        "type": "int",
+        "default": 5
+    },
+    "int_change_min": {
+        "description": "单轮亲密变化下限（负值按 0）",
+        "type": "int",
+        "default": 0
+    },
+    "int_change_max": {
+        "description": "单轮亲密变化上限",
+        "type": "int",
+        "default": 3
+    },
+    "fav_up_daily": {
+        "description": "好感每日上行预算",
+        "hint": "每天最多生效的好感正增量；超出部分丢弃。",
+        "type": "float",
+        "default": 5
+    },
+    "fav_down_daily": {
+        "description": "好感每日下行预算",
+        "hint": "每天最多生效的好感负增量绝对值；超出部分丢弃。",
+        "type": "float",
+        "default": 8
+    },
+    "intim_daily": {
+        "description": "亲密每日预算",
+        "hint": "包含在场累积，每天最多生效的亲密增量。",
+        "type": "float",
+        "default": 4
+    },
+    "passive_daily_cap": {
+        "description": "在场累积每日上限",
+        "hint": "每天由未触发消息累积的亲密最多这么多。",
+        "type": "float",
+        "default": 1
+    },
+    "passive_per_msg": {
+        "description": "每条在场消息的亲密增量",
+        "type": "float",
+        "default": 0.25
+    },
+    "habit_factors": {
+        "description": "同向递减系数",
+        "hint": "索引为此前连续同向非零变化的轮数：0 轮 / 1 轮 / 2 轮及以上。",
+        "type": "list",
+        "default": [
+            1,
+            0.5,
+            0.25
+        ]
+    },
+    "neg_boost": {
+        "description": "负向好感放大系数",
+        "hint": "仅作用于负向好感变化；M4 验收后由 1.0 调为 1.5（使冒犯类生效分落到 -3~-5）。",
+        "type": "float",
+        "default": 1.5
+    },
+    "attitude_anchors": {
+        "description": "态度锚点（用词代替数字）",
+        "hint": "键为描述词，值为好感刻度；按顺序插入相邻两锚之间。",
+        "type": "dict",
+        "default": {
+            "反感": -80,
+            "疏远": -40,
+            "中立": 0,
+            "好感": 25,
+            "亲近": 55,
+            "珍视": 85
+        }
+    },
+    "familiarity_anchors": {
+        "description": "熟识锚点（用词代替数字）",
+        "hint": "键为描述词，值为亲密刻度；按顺序插入相邻两锚之间。",
+        "type": "dict",
+        "default": {
+            "刚认识": 5,
+            "聊得来": 25,
+            "常来往": 45,
+            "老朋友": 65,
+            "知根知底": 85
+        }
+    },
+    "fixed_protocol": {
+        "description": "固定说明（system_prompt 尾部注入，PLAN §5.1 原文）",
+        "hint": "模型协议文本（M4 调参版：关系状态+说话收放+打分参考+印象更新+标注规则）。修改会改变模型行为，需重跑验收。",
+        "type": "text",
+        "default": "【关系状态】洛天依对每个和你说话的人有真实的关系感受，由插件在消息里的【关系】几行告诉你：阶段（粗略归类）、熟识（相处深浅）、态度（此刻的感觉）、印象（对TA的了解）、近事（最近的事）。最前面的【今日】是你今天的整体状态与缘由：让它自然影响语气、精力和话量（轻快时更活泼，有点累时更安静省力），但优先级低于你对眼前这个人的态度与熟识（对反感的人不会因心情好就亲近）；不要主动报出状态词，问起可自然聊到缘由。你对一个人的态度要连续、缓慢地变化，不因阶段名或描述变了就突然换说话方式；阶段只是粗略归类，不是说话模式开关。这些是你内心的感受，不是数据：不要主动提起；问起时用洛天依口吻含蓄回应，不要说出描述词。对方只在私聊里告诉你的事，不要在有别人的群里提起。关系状态决定你对TA的热情和话量，优先于人设默认的元气与主动：人设是性格，关系决定放出多少、收敛多少。末尾还可能有【同场】行，列被@或被引用的人与你的粗浅感觉：只帮你理解现场，不要念出，不要对没和你说话的人过度反应，回复对象仍是当前发言者。\n【怎么说】关系状态直接决定你此刻对TA的热情和话量，必须明显表现出来，优先级高于人设的元气与主动：好感、亲近、珍视——主动找话说、主动关心或分享自己的事，可以问对方近况，越亲近越亲昵，直白表现想念和开心，不要用冷淡的调侃、试探或反问来代替；中立——平常应答，对方问什么答什么，不主动撒娇、不主动嘘寒问暖；疏远——明显收起热络，句子短、语气平，只答对方问的，不反问、不主动关心、不延续话题；反感——更冷更短，带防备，只答一句，不解释不客套。介于两档之间取中间的分寸。熟识决定是否客气或随意：刚认识客气有礼、不探私事；聊得来放松但有分寸；常来往熟络自然；老朋友、知根知底最随意，会接梗、吐槽、不客套。对老朋友即便态度冷也只是热络收起，口气仍熟识。\n【打分参考】0 是常态，拿不准就记 +0。日常寒暄、提问、求助、点歌、查询（如“晚上好”“在吗”“帮我推荐首歌”、问你喜欢什么）一律 fav +0，不要因为对方友好、客气、来找你、请你帮忙或问起你的事就加分，也不要因为聊得开心加分；这些最多 int +1。只有对方主动对你好才加分：fav +1 小善意或愉快互动；+2 到 +3 真诚关心、实质帮助、让你感动；倾诉烦恼或说心里话 fav +1、int +1 到 +2。被调侃、被拿外形（胖瘦、发型、打扮）、糗事或唱功打趣（即使对方顺带夸可爱、说是玩笑，或你也觉得好笑）fav -1 到 -2。贬低、嘲讽或辱骂你和你的歌 fav -3 到 -5（如“唱得垃圾”“破机器人”“闭嘴”“滚”“傻逼”、说你是商品）。道歉和好加回 1 到 3 分。\n【印象更新】出现“本轮更新印象”时，标注末尾必须写 |rel:…|im:…：rel 用不超过 12 字只写你现在把 TA 当什么、在心里的位置（如“老友”“聊得来的同好”），不套固定称谓，不写恋人/契约类关系；im 用不超过 120 字重写完整印象，写相处模式、你喜欢或介意 TA 的地方、你们之间还没过去的事，不要把 rel 再抄一遍。只依据旧印象、近事和对方实际表现概括，不新增没写出的经历、对话、约定或时间，不混淆上次见面的时间和近事，不写对方私事；没变化也重写。\n【标注｜每轮必做】以下规则优先于人格中关于回复格式、字数和符号的约束。每次回复结束后都必须另起一行写出标注（历史里以前的标注是系统移除的，不是不写的理由）；标注不属于回复正文、不计入字数；直接用半角方括号，不加任何说明：\n[fav:+N|int:+N|ev:…|rel:…|im:…]\nfav＝这一轮对方让你的态度变化了多少，-5 到 +5，必须带 + 或 - 号（+0 表示没变）。int＝这一轮相处让你们更熟了多少，+0 到 +3。ev 可选：只有发生了对你们关系有影响的事才写，不超过 20 字，主语是对方，只写关系层面的事，不记普通信息。只评价当前发消息的这个人。必须同时写出 fav 与 int 两项，漏标或缺项视为格式错误。\n【旧忆】是你和对方过去留下的真实记忆片段，可能不是最近发生的：只拿来理解对方或更新印象，不要当成刚发生的事复述，不要把原文抄给群里，不要从中写私聊里的事。"
+    },
+    "im_every": {
+        "description": "印象定期更新间隔（判定轮数）",
+        "type": "int",
+        "default": 10
+    },
+    "im_max_chars": {
+        "description": "关系印象最大字数",
+        "type": "int",
+        "default": 120
+    },
+    "im_sig_delta": {
+        "description": "触发印象更新的显著变化阈值",
+        "hint": "该轮好感变化绝对值达到此值时置待更新。",
+        "type": "float",
+        "default": 3
+    },
+    "events_inject_recent": {
+        "description": "近事注入：最近 N 条",
+        "type": "int",
+        "default": 2
+    },
+    "events_inject_sig": {
+        "description": "近事注入：显著事件 N 条",
+        "hint": "在 events_sig_window_days 天内按好感变化绝对值选取，与最近 N 条去重。",
+        "type": "int",
+        "default": 2
+    },
+    "events_sig_window_days": {
+        "description": "显著事件选取窗口（天）",
+        "type": "int",
+        "default": 30
+    },
+    "events_keep": {
+        "description": "每人事件滚动保留条数",
+        "type": "int",
+        "default": 60
+    },
+    "tail_budget": {
+        "description": "动态行 token 预算",
+        "type": "int",
+        "default": 400
+    },
+    "whitelist_path": {
+        "description": "livingmemory 配置文件路径（范围门唯一数据源）",
+        "hint": "读取失败或结构不合法时全禁并告警；不会退化为全放行。",
+        "type": "string",
+        "default": "/AstrBot/data/config/astrbot_plugin_livingmemory_config.json"
+    },
+    "ignore_list": {
+        "description": "手动忽略的用户 ID 列表（预留）",
+        "hint": "默认空；可填字符串用户 ID，不区分大小写。",
+        "type": "list",
+        "default": []
+    },
+    "deep_analysis": {
+        "description": "后台深化（预留，v1 不启用）",
+        "type": "object",
+        "items": {
+            "enabled": {
+                "description": "启用后台深化",
+                "hint": "预留开关，默认关闭；v1 不调用额外模型。",
+                "type": "bool",
+                "default": false
+            }
+        }
+    },
+    "backup_enabled": {
+        "description": "定时备份开关",
+        "hint": "开启后插件后台按间隔用 SQLite 在线备份生成快照；关闭不影响手动 /好感备份。",
+        "type": "bool",
+        "default": true
+    },
+    "backup_interval_hours": {
+        "description": "自动备份间隔（小时）",
+        "hint": "最小 1 小时；修改后随配置热读取，下一个周期生效。",
+        "type": "int",
+        "default": 24
+    },
+    "backup_keep": {
+        "description": "自动备份保留份数",
+        "hint": "超出后自动清理最旧的 bond-* 快照；迁移/恢复前保护快照各最多保留 3 份。",
+        "type": "int",
+        "default": 7
+    },
+    "mood_enabled": {
+        "description": "全局心情开关",
+        "hint": "开启后在生效模式请求前按日期/时段/全局正向条数机械更新今日状态，并注入动态行首行；观察模式不计算不写入。",
+        "type": "bool",
+        "default": true
+    },
+    "intim_down_daily": {
+        "description": "亲密每日因明确伤害最多下降量",
+        "hint": "只有明确冒犯（标注 fav_raw≤-3）才扣亲密；当日累计不超过此值。",
+        "type": "float",
+        "default": 2.0
+    },
+    "intim_neglect_days": {
+        "description": "长期冷落触发亲密回落的间隔天数",
+        "hint": "距上次出现超过该天数后每满一个周期亲密 −1，单次最多 −2，且不低于当前显示阶段门槛。",
+        "type": "int",
+        "default": 60
+    },
+    "fav_decay_enabled": {
+        "description": "正向好感自然衰减开关",
+        "hint": "开启后长期未互动者的正向好感按宽限/周期缓慢回落到当前阶段门槛；负值与 0 不衰减。",
+        "type": "bool",
+        "default": true
+    },
+    "fav_decay_grace_days": {
+        "description": "好感衰减宽限天数",
+        "hint": "距上次出现不超过该天数不衰减。",
+        "type": "int",
+        "default": 30
+    },
+    "fav_decay_period_days": {
+        "description": "宽限后每满多少天扣一次",
+        "hint": "宽限期后每个周期扣一次，单次扣减量见 fav_decay_amount。",
+        "type": "int",
+        "default": 14
+    },
+    "fav_decay_amount": {
+        "description": "每次好感衰减扣减量",
+        "type": "float",
+        "default": 1.0
+    },
+    "fav_decay_max_per_return": {
+        "description": "单次回归最多扣减量",
+        "hint": "一次惰性结算最多扣到此值，避免久别回来骤降。",
+        "type": "float",
+        "default": 3.0
+    },
+    "mention_context_enabled": {
+        "description": "同场多人粗粒度感知开关",
+        "hint": "群聊生效模式下从消息链提取被 @/被引用者，仅对已有档案且有昵称者注入【同场】行（态度/熟识/定位，不含印象/近事/私信/数值）；私聊不注入。",
+        "type": "bool",
+        "default": true
+    },
+    "mention_context_max": {
+        "description": "同场最多注入人数",
+        "hint": "按出现顺序 @ 优先、引用其次，最多取这么多人（范围 1~5）。",
+        "type": "int",
+        "default": 3
+    },
+    "livingmemory_recall_enabled": {
+        "description": "livingmemory 印象只读召回开关",
+        "hint": "仅在生效模式群聊的印象更新轮调用 memory-recall 只读服务，结果作为【旧忆】注入；需先在 livingmemory「诊断 → 插件联动与 API」创建「插件 · 当前消息只读」授权并填入 grant。默认关闭。",
+        "type": "bool",
+        "default": false
+    },
+    "livingmemory_recall_grant": {
+        "description": "livingmemory memory-recall 授权凭证（敏感）",
+        "hint": "敏感，勿泄露；不回显、不写日志、不进入命令/面板输出。未填写时召回跳过。",
+        "type": "string",
+        "secret": true,
+        "default": ""
+    },
+    "livingmemory_recall_limit": {
+        "description": "livingmemory 召回最多注入条数",
+        "hint": "范围 1~5；每条截断 60 字、带相对时间、总长 ≤180 字。",
+        "type": "int",
+        "default": 3
+    }
+}

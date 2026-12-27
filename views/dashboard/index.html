@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>情感好感度面板</title>
+<style>
+:root{
+  --bg:#f5f6f8;--card:#ffffff;--fg:#1f2329;--muted:#8a919f;--line:#e5e7eb;
+  --accent:#3b82f6;--green:#10b981;--red:#ef4444;--amber:#f59e0b;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#16181d;--card:#1f2228;--fg:#e8eaed;--muted:#9aa0aa;--line:#2e3238;}
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:16px}
+h1{font-size:18px;margin-bottom:2px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:12px}
+.nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px}
+.nav .tab{background:transparent;border:none;color:var(--muted);padding:6px 14px;border-radius:8px;font-size:14px;cursor:pointer}
+.nav .tab.on{background:var(--accent);color:#fff}
+button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer;font-size:13px}
+button:hover{opacity:.88}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.warn{background:#7f1d1d;color:#fff;border-color:#7f1d1d}
+select,input,textarea{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px}
+textarea{width:100%;min-height:72px;resize:vertical;font-family:inherit;line-height:1.6}
+.err{background:#7f1d1d;color:#fff;padding:10px 12px;border-radius:8px;margin-bottom:12px;display:none;white-space:pre-wrap}
+.toast{position:fixed;right:16px;bottom:16px;background:var(--card);border:1px solid var(--line);color:var(--fg);
+  padding:10px 14px;border-radius:10px;display:none;box-shadow:0 4px 16px rgba(0,0,0,.25);z-index:9;max-width:60vw}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card .k{color:var(--muted);font-size:12px}
+.card .v{font-size:20px;font-weight:600;margin-top:2px}
+.card .d{font-size:11px;margin-top:2px;color:var(--muted)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
+.panel h2{font-size:14px;margin-bottom:10px}
+.toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.toolbar .spacer{flex:1}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;white-space:nowrap}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.click{cursor:pointer}
+tr.click:hover{background:var(--bg)}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.badge{display:inline-block;border-radius:4px;padding:0 6px;font-size:11px;margin-right:4px}
+.badge.private{background:#92400e22;color:#b45309}
+.badge.group{background:#1e3a8a22;color:#3b82f6}
+.badge.missed{background:#7f1d1d22;color:#dc2626}
+.badge.valid{background:#065f4622;color:#059669}
+.list-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 2px;border-bottom:1px solid var(--line)}
+.list-row:last-child{border-bottom:none}
+.list-row .grow{flex:1;min-width:120px;word-break:break-word}
+.section-label{color:var(--muted);font-size:12px;margin:8px 0 4px}
+.tabs-view{display:none}
+.tabs-view.on{display:block}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}
+.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+.field input,.field select{width:100%}
+.field.wide{grid-column:1/-1}
+.detail{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;line-height:1.7}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Consolas,monospace}
+pre.ev{white-space:pre-wrap;word-break:break-all}
+[hidden]{display:none !important}
+</style>
+</head>
+<body>
+<h1>💗 情感好感度面板</h1>
+<div class="sub">全局 per-user 档案 · 好感 -100~100 / 亲密 0~100 · 仅展示，判定与注入由 AstrBot 管线完成</div>
+<div class="sub" id="mood-line" hidden></div>
+<div class="err" id="err"></div>
+<div class="toast" id="toast"></div>
+
+<div class="nav">
+  <button class="tab on" data-tab="users">用户列表</button>
+  <button class="tab" data-tab="adjust">数值调整</button>
+  <button class="tab" data-tab="events">事件流</button>
+  <button class="tab" data-tab="stats">统计</button>
+</div>
+
+<!-- 用户列表 -->
+<div class="tabs-view on" id="view-users">
+  <div class="panel">
+    <div class="toolbar">
+      <input id="user-search" placeholder="按 QQ 号 / 阶段 / 印象筛选…" style="min-width:240px">
+      <span class="spacer"></span>
+      <span class="muted small" id="users-count"></span>
+      <button id="users-refresh">刷新</button>
+    </div>
+    <table>
+      <thead><tr>
+        <th>QQ</th><th>阶段</th><th class="num">好感</th><th class="num">亲密</th>
+        <th>印象</th><th>最近出现</th><th>最近判定</th><th></th>
+      </tr></thead>
+      <tbody id="users-body"></tbody>
+    </table>
+    <div class="muted small" id="users-empty" hidden>暂无档案。</div>
+  </div>
+</div>
+
+<!-- 数值调整 -->
+<div class="tabs-view" id="view-adjust">
+  <div class="panel">
+    <h2>手动调整关系数值</h2>
+    <div class="form">
+      <div class="field"><label for="adj-uid">QQ 号</label><input id="adj-uid" placeholder="例如 100000001"></div>
+      <div class="field"><label for="adj-fav">好感（-100 ~ 100）</label><input id="adj-fav" type="number" step="0.5" placeholder="留空表示不改"></div>
+      <div class="field"><label for="adj-intim">亲密（0 ~ 100）</label><input id="adj-intim" type="number" step="0.5" placeholder="留空表示不改"></div>
+      <div class="field"><label for="adj-rel">关系定位（≤12 字）</label><input id="adj-rel" maxlength="12" placeholder="如 聊得来的同好；留空表示清除"></div>
+      <div class="field wide"><label for="adj-imp">印象（≤120 字）</label><textarea id="adj-imp" rows="3" maxlength="120" placeholder="留空表示清除；保存会重置印象更新计数"></textarea></div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" id="adj-load">读取档案</button>
+      <button class="primary" id="adj-save">保存调整</button>
+      <button class="primary" id="adj-profile-save">保存定位与印象</button>
+      <button class="warn" id="adj-reset">重置关系档案</button>
+      <span class="muted small">手动调整与 /设置好感 /设置亲密 同逻辑：夹限、阶段即时重算（降级仍需 7 天迟滞）</span>
+    </div>
+    <div class="detail" id="adj-detail">输入 QQ 号并点击「读取档案」查看完整档案；或直接在用户列表点「调整」。</div>
+  </div>
+  <div class="panel" id="detail-events-panel" hidden>
+    <div class="toolbar">
+      <h2 style="margin:0">事件时间线</h2>
+      <span class="spacer"></span>
+      <span class="muted small">排序</span>
+      <select id="event-order">
+        <option value="desc">最新在前</option>
+        <option value="asc">最早在前</option>
+      </select>
+    </div>
+    <div id="detail-events"></div>
+  </div>
+  <div class="panel" id="detail-judgments-panel" hidden>
+    <h2>判定台账（最近 30 条）</h2>
+    <div id="detail-judgments"></div>
+  </div>
+  <div class="panel" id="detail-timeline-panel" hidden>
+    <h2>阶段变更与自动回落</h2>
+    <div class="section-label">阶段变更</div>
+    <div id="detail-stage-log"></div>
+    <div class="section-label">自动回落（decay_log）</div>
+    <div id="detail-decays"></div>
+  </div>
+</div>
+
+<!-- 事件流 -->
+<div class="tabs-view" id="view-events">
+  <div class="panel">
+    <div class="toolbar">
+      <input id="events-filter" placeholder="按 QQ 号 / 事件文本筛选…" style="min-width:240px">
+      <span class="spacer"></span>
+      <button id="events-refresh">刷新</button>
+    </div>
+    <table>
+      <thead><tr><th>时间</th><th>QQ</th><th>事件</th><th class="num">好感 Δ</th><th class="num">亲密 Δ</th><th>场合</th></tr></thead>
+      <tbody id="events-body"></tbody>
+    </table>
+    <div class="muted small" id="events-empty" hidden>暂无事件。</div>
+  </div>
+</div>
+
+<!-- 统计 -->
+<div class="tabs-view" id="view-stats">
+  <div class="panel">
+    <div class="toolbar">
+      <span class="muted small">统计范围</span>
+      <select id="stats-range">
+        <option value="7">近 7 天</option>
+        <option value="30">近 30 天</option>
+        <option value="1">今日</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="stats-refresh">刷新</button>
+    </div>
+    <div class="cards" id="stats-cards"></div>
+  </div>
+  <div class="panel">
+    <h2>每日漂移明细</h2>
+    <table>
+      <thead><tr>
+        <th>日期</th><th class="num">判定</th><th class="num">命中率</th><th class="num">漏标率</th>
+        <th class="num">平均 raw</th><th class="num">平均生效</th><th class="num">非零占比</th>
+        <th class="num">预算触顶</th><th class="num">在场消息</th><th class="num">在场亲密</th>
+      </tr></thead>
+      <tbody id="stats-daily"></tbody>
+    </table>
+    <div class="muted small" id="stats-empty" hidden>所选范围内暂无判定记录。</div>
+  </div>
+  <div class="panel">
+    <h2>阶段分布</h2>
+    <div id="stats-stages" class="muted small"></div>
+  </div>
+  <div class="panel" id="backup-panel">
+    <h2>备份与恢复</h2>
+    <div class="toolbar">
+      <button class="primary" id="backup-create">立即备份</button>
+      <button id="backup-refresh">刷新列表</button>
+      <span class="muted small">恢复前会自动生成当前快照；仅接受 backups 目录下 bond-*.db 且 schema v2、完整性校验通过的文件</span>
+    </div>
+    <table>
+      <thead><tr>
+        <th>文件</th><th>时间</th><th class="num">大小</th><th>校验</th><th>schema</th><th>类型</th><th></th>
+      </tr></thead>
+      <tbody id="backup-body"></tbody>
+    </table>
+    <div class="muted small" id="backup-empty" hidden>暂无备份。</div>
+  </div>
+</div>
+
+<script>
+const STATE = { tab: "users", bridge: null, users: [], events: [], selectedUid: "", detail: null, backups: [], loaded: { users: false, events: false, stats: false } };
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function getBridge() {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 12000) {
+    if (window.AstrBotPluginView && window.AstrBotPluginView.apiGet) return window.AstrBotPluginView;
+    await sleep(120);
+  }
+  throw new Error("面板桥接未就绪：请在 AstrBot 管理面板内打开本页（插件页面入口）");
+}
+
+async function api(path, method, body) {
+  if (!STATE.bridge) STATE.bridge = await getBridge();
+  let d;
+  if (method === "POST") d = await STATE.bridge.apiPost(path, body || {});
+  else d = await STATE.bridge.apiGet(path);
+  if (d && typeof d === "object" && "status" in d) {
+    if (d.status !== "ok") throw new Error(d.message || d.status);
+    d = "data" in d ? d.data : d;
+  }
+  return d;
+}
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function fmtNum(v) {
+  if (v == null || v === "" || Number.isNaN(Number(v))) return "—";
+  const n = Number(v);
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+}
+function signed(v) {
+  const n = Number(v || 0);
+  if (n === 0) return "+0";
+  return (n > 0 ? "+" : "") + fmtNum(n);
+}
+function pct(v) {
+  return v == null ? "—" : Math.round(Number(v) * 100) + "%";
+}
+function fmtTime(ts) {
+  if (!ts) return "—";
+  const d = new Date(Number(ts) * 1000);
+  if (Number.isNaN(d.getTime())) return "—";
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+function stageText(u) {
+  const st = (u && u.stage_shown) || "陌生人";
+  return Number((u && u.fav) || 0) < 0 ? st + "（最近有点疏远）" : st;
+}
+function b64url(s) {
+  const b64 = btoa(unescape(encodeURIComponent(s)));
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+let toastTimer = null;
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = "none"; }, 3200);
+}
+function showErr(msg) { const e = $("#err"); e.style.display = "block"; e.textContent = String(msg || e.textContent); }
+function clearErr() { $("#err").style.display = "none"; }
+
+function renderMood(m) {
+  const el = $("#mood-line");
+  if (!el) return;
+  const label = m && m.label ? String(m.label) : "";
+  if (!label) { el.textContent = ""; el.hidden = true; return; }
+  const reason = m && m.reason ? String(m.reason) : "";
+  el.textContent = "今日状态：" + label + (reason ? "｜缘由：" + reason : "");
+  el.hidden = false;
+}
+
+// ==================== 用户列表 ====================
+function renderUsers() {
+  const q = ($("#user-search").value || "").trim().toLowerCase();
+  const list = STATE.users.filter((u) => {
+    if (!q) return true;
+    return String(u.user_id || "").toLowerCase().includes(q)
+      || String(u.stage_shown || "").toLowerCase().includes(q)
+      || String(u.impression || "").toLowerCase().includes(q);
+  });
+  $("#users-count").textContent = "共 " + STATE.users.length + " 人" + (q ? "，筛选出 " + list.length + " 人" : "");
+  $("#users-empty").hidden = list.length > 0;
+  $("#users-body").innerHTML = list.map((u) => {
+    const imp = String(u.impression || "").trim();
+    const shortImp = imp.length > 26 ? imp.slice(0, 26) + "…" : (imp || "—");
+    const neg = Number(u.fav || 0) < 0 ? " style=\"color:var(--red)\"" : "";
+    return "<tr class=\"click\" data-uid=\"" + esc(u.user_id) + "\">"
+      + "<td class=\"mono\">" + esc(u.user_id) + "</td>"
+      + "<td>" + esc(stageText(u)) + "</td>"
+      + "<td class=\"num\"" + neg + ">" + fmtNum(u.fav) + "</td>"
+      + "<td class=\"num\">" + fmtNum(u.intim) + "</td>"
+      + "<td class=\"small\">" + esc(shortImp) + "</td>"
+      + "<td class=\"small muted\">" + fmtTime(u.last_seen_at) + "</td>"
+      + "<td class=\"small muted\">" + fmtTime(u.last_judged_at) + "</td>"
+      + "<td><button class=\"adj-btn\" data-uid=\"" + esc(u.user_id) + "\">调整</button></td>"
+      + "</tr>";
+  }).join("");
+}
+async function loadUsers() {
+  clearErr();
+  try {
+    const d = await api("users/300");
+    STATE.users = d.users || [];
+    renderMood(d.mood);
+    STATE.loaded.users = true;
+    renderUsers();
+  } catch (e) { showErr("加载用户失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== 数值调整 / 档案详情 ====================
+function renderUserDetail(d) {
+  STATE.detail = d;
+  const u = d.user || {};
+  const lines = [];
+  lines.push("QQ：" + u.user_id + "　阶段：" + stageText(u));
+  lines.push("好感：" + fmtNum(u.fav) + " / 100　亲密：" + fmtNum(u.intim) + " / 100");
+  lines.push("态度：" + (String(d.attitude || "").trim() || "—") + "　熟识：" + (String(d.familiarity || "").trim() || "—"));
+  lines.push("印象：" + (String(u.impression || "").trim() || "（尚无）"));
+  lines.push("定位：" + (String(u.relation_label || "").trim() || "（尚无）"));
+  lines.push("最近出现：" + fmtTime(u.last_seen_at) + "　最近判定：" + fmtTime(u.last_judged_at) + "　首次建档：" + fmtTime(u.first_seen_at));
+  if (u.below_since != null) lines.push("降级计时起点：" + fmtTime(u.below_since));
+  lines.push("今日已用：好感↑" + fmtNum(u.fav_up_today) + " 好感↓" + fmtNum(u.fav_down_today) + " 亲密" + fmtNum(u.intim_today) + " 亲密↓" + fmtNum(u.intim_down_today) + " 在场" + fmtNum(u.passive_today));
+  $("#adj-detail").textContent = lines.join("\n");
+  ["#detail-events-panel", "#detail-judgments-panel", "#detail-timeline-panel"].forEach((sel) => { const el = $(sel); if (el) el.hidden = false; });
+  renderDetailEvents();
+  renderDetailJudgments(d);
+  renderDetailTimeline(d);
+}
+function detailScopeBadge(scope) {
+  return "<span class=\"badge " + (scope === "private" ? "private" : "group") + "\">" + (scope === "private" ? "私聊" : "群聊") + "</span>";
+}
+function renderDetailEvents() {
+  const box = $("#detail-events");
+  if (!box) return;
+  const d = STATE.detail || {};
+  const order = $("#event-order") ? $("#event-order").value : "desc";
+  const list = (d.events || []).slice().sort((a, b) => {
+    const ta = Number(a.created_at || 0), tb = Number(b.created_at || 0);
+    const ia = Number(a.id || 0), ib = Number(b.id || 0);
+    return order === "asc" ? (ta - tb || ia - ib) : (tb - ta || ib - ia);
+  });
+  if (!list.length) { box.innerHTML = "<div class=\"muted small\">暂无近事。</div>"; return; }
+  box.innerHTML = list.map((e) => "<div class=\"list-row\" data-event-id=\"" + esc(e.id) + "\">"
+    + detailScopeBadge(e.scope)
+    + "<span class=\"small muted mono\">" + fmtTime(e.created_at) + "</span>"
+    + "<span class=\"grow\">" + esc(e.text || "") + "</span>"
+    + "<span class=\"num small muted\">好感 " + signed(e.fav_delta) + "｜亲密 " + signed(e.int_delta) + "</span>"
+    + "<button class=\"del-ev-btn\" data-id=\"" + esc(e.id) + "\">删除</button>"
+    + "</div>").join("");
+}
+function renderDetailJudgments(d) {
+  const box = $("#detail-judgments");
+  if (!box) return;
+  const list = (d && d.judgments) || [];
+  if (!list.length) { box.innerHTML = "<div class=\"muted small\">暂无判定记录。</div>"; return; }
+  box.innerHTML = list.slice(0, 30).map((j) => {
+    const missed = Number(j.missed || 0) ? 1 : 0;
+    let body;
+    if (missed) body = "<span class=\"badge missed\">漏标</span>";
+    else body = "<span class=\"badge valid\">有效</span> raw " + signed(j.fav_raw) + "/" + signed(j.int_raw)
+      + " → 生效 " + signed(j.fav_applied) + "/" + signed(j.int_applied)
+      + (Number(j.im_updated || 0) ? " <span class=\"badge group\">im刷新</span>" : "")
+      + (String(j.ev || "").trim() ? " <span class=\"muted\">ev:" + esc(j.ev) + "</span>" : "");
+    return "<div class=\"list-row\">"
+      + "<span class=\"small muted mono\">" + fmtTime(j.created_at) + "</span>"
+      + "<span class=\"small muted\">" + esc(j.mode || "") + "</span>"
+      + "<span class=\"grow small\">" + body + "</span>"
+      + "</div>";
+  }).join("");
+}
+function renderDetailTimeline(d) {
+  const stageBox = $("#detail-stage-log");
+  const decayBox = $("#detail-decays");
+  if (stageBox) {
+    const logs = (d && d.stage_log) || [];
+    stageBox.innerHTML = logs.length ? logs.slice(0, 30).map((s) => "<div class=\"list-row\">"
+      + "<span class=\"small muted mono\">" + fmtTime(s.created_at) + "</span>"
+      + "<span class=\"grow small\">" + esc(s.from_stage || "") + " → " + esc(s.to_stage || "") + "（" + esc(s.reason || "") + "）</span>"
+      + "<span class=\"num small muted\">" + fmtNum(s.fav) + "/" + fmtNum(s.intim) + "</span>"
+      + "</div>").join("") : "<div class=\"muted small\">暂无阶段变更。</div>";
+  }
+  if (decayBox) {
+    const decayLabels = { fav_inactive: "好感自然衰减", intim_neglect: "长期冷落", intim_penalty: "冒犯扣亲密" };
+    const logs = (d && d.decays) || [];
+    decayBox.innerHTML = logs.length ? logs.slice(0, 30).map((l) => "<div class=\"list-row\">"
+      + "<span class=\"small muted mono\">" + fmtTime(l.created_at) + "</span>"
+      + "<span class=\"grow small\">" + esc(decayLabels[l.kind] || l.kind || "") + " " + signed(l.delta) + "（" + fmtNum(l.before_value) + " → " + fmtNum(l.after_value) + "）"
+      + (String(l.reason || "").trim() ? " <span class=\"muted\">" + esc(l.reason) + "</span>" : "") + "</span>"
+      + "</div>").join("") : "<div class=\"muted small\">暂无自动回落。</div>";
+  }
+}
+function clearDetailViews() {
+  STATE.detail = null;
+  ["#detail-events-panel", "#detail-judgments-panel", "#detail-timeline-panel"].forEach((sel) => { const el = $(sel); if (el) el.hidden = true; });
+  ["#detail-events", "#detail-judgments", "#detail-stage-log", "#detail-decays"].forEach((sel) => { const el = $(sel); if (el) el.innerHTML = ""; });
+}
+async function deleteDetailEvent(eventId) {
+  clearErr();
+  const uid = String($("#adj-uid").value || STATE.selectedUid || "").trim();
+  if (!uid) { showErr("请先读取档案"); return; }
+  const ok = typeof window.confirm === "function"
+    ? window.confirm("确定删除这条近事？\n删除近事不会自动改写印象/关系定位，印象里可能仍提到这件事；需要时请在详情中手动修改印象")
+    : true;
+  if (!ok) return;
+  try {
+    const d = await api("delete_event/" + b64url(JSON.stringify({ user_id: uid, event_id: Number(eventId) })), "POST", {});
+    toast(d && d.deleted ? "✅ 已删除该条近事" : "该近事已不存在");
+    await loadUser(uid);
+    await loadUsers();
+    STATE.loaded.stats = false;
+  } catch (e) { showErr("删除失败：" + (e && e.message ? e.message : e)); }
+}
+async function loadUser(uid) {
+  clearErr();
+  const id = String(uid || "").trim();
+  if (!id) { showErr("请输入 QQ 号"); return; }
+  try {
+    const d = await api("user/" + encodeURIComponent(id));
+    STATE.selectedUid = id;
+    $("#adj-uid").value = id;
+    if (d.user) {
+      $("#adj-fav").value = fmtNum(d.user.fav);
+      $("#adj-intim").value = fmtNum(d.user.intim);
+      $("#adj-rel").value = String(d.user.relation_label || "");
+      $("#adj-imp").value = String(d.user.impression || "");
+    }
+    renderUserDetail(d);
+  } catch (e) { showErr("读取档案失败：" + (e && e.message ? e.message : e)); }
+}
+async function saveAdjust() {
+  clearErr();
+  const uid = String($("#adj-uid").value || "").trim();
+  if (!uid) { showErr("请输入 QQ 号"); return; }
+  const payload = { user_id: uid };
+  const fav = $("#adj-fav").value;
+  const intim = $("#adj-intim").value;
+  if (String(fav).trim() !== "") payload.fav = Number(fav);
+  if (String(intim).trim() !== "") payload.intim = Number(intim);
+  if (payload.fav === undefined && payload.intim === undefined) { showErr("至少填写好感或亲密之一"); return; }
+  try {
+    await api("adjust/" + b64url(JSON.stringify(payload)), "POST", {});
+    toast("✅ 已保存调整");
+    await loadUser(uid);
+    await loadUsers();
+    STATE.loaded.stats = false;
+  } catch (e) { showErr("保存失败：" + (e && e.message ? e.message : e)); }
+}
+async function saveProfile() {
+  clearErr();
+  const uid = String($("#adj-uid").value || "").trim();
+  if (!uid) { showErr("请输入 QQ 号"); return; }
+  const relation_label = String($("#adj-rel").value || "").trim();
+  const impression = String($("#adj-imp").value || "").trim();
+  if (relation_label.length > 12) { showErr("关系定位最多 12 字"); return; }
+  if (impression.length > 120) { showErr("印象最多 120 字"); return; }
+  try {
+    await api("update/" + b64url(JSON.stringify({ user_id: uid, relation_label: relation_label, impression: impression })), "POST", {});
+    toast("✅ 已保存定位与印象");
+    await loadUser(uid);
+    await loadUsers();
+    STATE.loaded.stats = false;
+  } catch (e) { showErr("保存失败：" + (e && e.message ? e.message : e)); }
+}
+async function resetRelation() {
+  clearErr();
+  const uid = String($("#adj-uid").value || "").trim();
+  if (!uid) { showErr("请输入 QQ 号"); return; }
+  if (typeof window.confirm === "function" && !window.confirm("确定重置 QQ " + uid + " 的全部关系档案？此操作不可撤销。")) return;
+  try {
+    const d = await api("reset/" + b64url(JSON.stringify({ user_id: uid })), "POST", {});
+    toast(d && d.reset ? "✅ 已重置档案" : "该用户原本无档案");
+    STATE.selectedUid = "";
+    clearDetailViews();
+    $("#adj-detail").textContent = "档案已重置。";
+    $("#adj-fav").value = "";
+    $("#adj-intim").value = "";
+    $("#adj-rel").value = "";
+    $("#adj-imp").value = "";
+    await loadUsers();
+    STATE.loaded.stats = false;
+  } catch (e) { showErr("重置失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== 事件流 ====================
+function renderEvents() {
+  const q = ($("#events-filter").value || "").trim().toLowerCase();
+  const list = STATE.events.filter((e) => {
+    if (!q) return true;
+    return String(e.user_id || "").toLowerCase().includes(q)
+      || String(e.text || "").toLowerCase().includes(q);
+  });
+  $("#events-empty").hidden = list.length > 0;
+  $("#events-body").innerHTML = list.map((e) => "<tr>"
+    + "<td class=\"small muted\">" + fmtTime(e.created_at) + "</td>"
+    + "<td class=\"mono\">" + esc(e.user_id) + "</td>"
+    + "<td>" + esc(e.text) + "</td>"
+    + "<td class=\"num\">" + signed(e.fav_delta) + "</td>"
+    + "<td class=\"num\">" + signed(e.int_delta) + "</td>"
+    + "<td><span class=\"badge " + (e.scope === "private" ? "private" : "group") + "\">" + (e.scope === "private" ? "私聊" : "群聊") + "</span></td>"
+    + "</tr>").join("");
+}
+async function loadEvents() {
+  clearErr();
+  try {
+    const d = await api("events/200");
+    STATE.events = d.events || [];
+    STATE.loaded.events = true;
+    renderEvents();
+  } catch (e) { showErr("加载事件失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== 统计 ====================
+function card(k, v, d) {
+  return "<div class=\"card\"><div class=\"k\">" + esc(k) + "</div><div class=\"v\">" + esc(v) + "</div><div class=\"d\">" + esc(d || "") + "</div></div>";
+}
+function renderStats(d) {
+  const t = (d && d.totals) || {};
+  const cards = [
+    card("标注命中率", pct(t.hit_rate), "有效 " + (t.valid || 0) + " / 判定 " + (t.judgments || 0)),
+    card("漏标率", pct(t.missed_rate), "漏标 " + (t.missed || 0) + " 次"),
+    card("平均好感变化（生效）", fmtNum(t.avg_fav_applied), "raw 均值 " + fmtNum(t.avg_fav_raw)),
+    card("好感非零占比", pct(t.nonzero_rate), "生效非零 " + pct(t.applied_nonzero_rate)),
+    card("日预算触顶", String(t.budget_hits == null ? 0 : t.budget_hits), "超预算截断的轮次"),
+    card("在场累积", fmtNum(t.passive_intim), "消息 " + (t.passive_msgs || 0) + " 条"),
+    card("档案数", String(t.users == null ? 0 : t.users), "事件 " + (t.events || 0) + " 条"),
+  ];
+  $("#stats-cards").innerHTML = cards.join("");
+
+  const daily = (d && d.daily) || [];
+  $("#stats-empty").hidden = daily.length > 0;
+  $("#stats-daily").innerHTML = daily.slice().reverse().map((r) => "<tr>"
+    + "<td class=\"mono\">" + esc(r.day) + "</td>"
+    + "<td class=\"num\">" + (r.judgments || 0) + "</td>"
+    + "<td class=\"num\">" + pct(r.hit_rate) + "</td>"
+    + "<td class=\"num\">" + pct(r.missed_rate) + "</td>"
+    + "<td class=\"num\">" + fmtNum(r.avg_fav_raw) + "</td>"
+    + "<td class=\"num\">" + fmtNum(r.avg_fav_applied) + "</td>"
+    + "<td class=\"num\">" + pct(r.nonzero_rate) + "</td>"
+    + "<td class=\"num\">" + (r.budget_hits || 0) + "</td>"
+    + "<td class=\"num\">" + (r.passive_msgs || 0) + "</td>"
+    + "<td class=\"num\">" + fmtNum(r.passive_intim) + "</td>"
+    + "</tr>").join("");
+
+  const stages = (d && d.stages) || [];
+  $("#stats-stages").textContent = stages.length
+    ? stages.map((s) => s.stage + "：" + s.count + " 人").join("　｜　")
+    : "暂无档案";
+}
+async function loadStats() {
+  clearErr();
+  try {
+    const days = $("#stats-range").value || "7";
+    const d = await api("stats/" + days);
+    STATE.loaded.stats = true;
+    renderMood(d.mood);
+    renderStats(d);
+  } catch (e) { showErr("加载统计失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== 备份与恢复（统计 Tab 底部） ====================
+function fmtSize(v) {
+  if (v == null || v === "" || Number.isNaN(Number(v))) return "—";
+  const n = Number(v);
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1).replace(/\.0$/, "") + " KB";
+  return (n / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, "") + " MB";
+}
+function backupPrefixLabel(prefix) {
+  if (prefix === "bond") return "手动/自动";
+  if (prefix === "pre-v2") return "迁移前";
+  if (prefix === "pre-restore") return "恢复前";
+  return String(prefix || "—");
+}
+function renderBackups() {
+  const list = STATE.backups || [];
+  const empty = $("#backup-empty");
+  if (empty) empty.hidden = list.length > 0;
+  const body = $("#backup-body");
+  if (!body) return;
+  body.innerHTML = list.map((b) => {
+    const integ = String(b.integrity_check || "");
+    const ok = integ === "ok";
+    const can = !!b.restorable && ok;
+    const badge = ok
+      ? "<span class=\"badge valid\">通过</span>"
+      : "<span class=\"badge missed\">" + esc(integ || "未知") + "</span>";
+    const schema = (b.schema_version == null || b.schema_version === "") ? "—" : ("v" + b.schema_version);
+    return "<tr>"
+      + "<td class=\"mono small\">" + esc(b.file) + "</td>"
+      + "<td class=\"small muted\">" + fmtTime(b.created_at) + "</td>"
+      + "<td class=\"num\">" + fmtSize(b.size) + "</td>"
+      + "<td>" + badge + "</td>"
+      + "<td class=\"small\">" + esc(schema) + "</td>"
+      + "<td class=\"small\">" + esc(backupPrefixLabel(b.prefix)) + "</td>"
+      + "<td>" + (can
+        ? "<button class=\"restore-backup-btn\" data-file=\"" + esc(b.file) + "\">恢复备份</button>"
+        : "<span class=\"muted small\">不可恢复</span>") + "</td>"
+      + "</tr>";
+  }).join("");
+}
+async function loadBackups() {
+  clearErr();
+  try {
+    const d = await api("backups/50");
+    STATE.backups = d.backups || [];
+    renderBackups();
+  } catch (e) { showErr("加载备份列表失败：" + (e && e.message ? e.message : e)); }
+}
+async function createBackup() {
+  clearErr();
+  try {
+    const meta = await api("backup_create/" + b64url("{}"), "POST", {});
+    toast("✅ 已创建备份：" + ((meta && meta.file) || ""));
+    await loadBackups();
+  } catch (e) { showErr("创建备份失败：" + (e && e.message ? e.message : e)); }
+}
+function confirmTwice(msg1, msg2) {
+  if (typeof window.confirm === "function") {
+    if (!window.confirm(msg1)) return false;
+    if (!window.confirm(msg2)) return false;
+  }
+  return true;
+}
+async function restoreBackup(filename) {
+  clearErr();
+  const msg1 = "确定要恢复备份 " + filename + " 吗？当前关系数据将被替换。";
+  const msg2 = "再次确认：恢复是破坏性操作（恢复前会自动生成当前快照），确实继续恢复 " + filename + " 吗？";
+  if (!confirmTwice(msg1, msg2)) return;
+  try {
+    await api("backup_restore/" + b64url(JSON.stringify({ file: filename })), "POST", {});
+    toast("✅ 已恢复备份：" + filename);
+    STATE.selectedUid = "";
+    STATE.loaded.users = false;
+    STATE.loaded.events = false;
+    STATE.loaded.stats = false;
+    clearDetailViews();
+    $("#adj-detail").textContent = "备份已恢复，请重新读取档案。";
+    $("#adj-uid").value = "";
+    $("#adj-fav").value = "";
+    $("#adj-intim").value = "";
+    $("#adj-rel").value = "";
+    $("#adj-imp").value = "";
+    await loadBackups();
+  } catch (e) { showErr("恢复失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== Tab 与事件绑定 ====================
+function switchTab(tab) {
+  STATE.tab = tab;
+  $$(".nav .tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  $$(".tabs-view").forEach((v) => v.classList.toggle("on", v.id === "view-" + tab));
+  if (tab === "users" && !STATE.loaded.users) loadUsers();
+  if (tab === "events" && !STATE.loaded.events) loadEvents();
+  if (tab === "stats") { loadStats(); loadBackups(); }
+}
+
+$$(".nav .tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+$("#users-refresh").addEventListener("click", loadUsers);
+$("#user-search").addEventListener("input", renderUsers);
+$("#users-body").addEventListener("click", (ev) => {
+  const btn = ev.target.closest ? ev.target.closest("button,tr") : null;
+  if (!btn) return;
+  const uid = btn.dataset.uid || (btn.closest("tr") && btn.closest("tr").dataset.uid);
+  if (!uid) return;
+  STATE.loaded.users = true;
+  switchTab("adjust");
+  loadUser(uid);
+});
+$("#adj-load").addEventListener("click", () => loadUser($("#adj-uid").value));
+$("#adj-save").addEventListener("click", saveAdjust);
+$("#adj-profile-save").addEventListener("click", saveProfile);
+$("#adj-reset").addEventListener("click", resetRelation);
+$("#event-order").addEventListener("change", renderDetailEvents);
+$("#detail-events").addEventListener("click", (ev) => {
+  const btn = ev.target.closest ? ev.target.closest(".del-ev-btn") : null;
+  if (!btn) return;
+  deleteDetailEvent(btn.dataset.id);
+});
+$("#events-refresh").addEventListener("click", loadEvents);
+$("#events-filter").addEventListener("input", renderEvents);
+$("#stats-refresh").addEventListener("click", loadStats);
+$("#stats-range").addEventListener("change", loadStats);
+$("#backup-refresh").addEventListener("click", loadBackups);
+$("#backup-create").addEventListener("click", createBackup);
+$("#backup-body").addEventListener("click", (ev) => {
+  const btn = ev.target.closest ? ev.target.closest(".restore-backup-btn") : null;
+  if (!btn) return;
+  restoreBackup(btn.dataset.file);
+});
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => switchTab("users"));
+} else {
+  switchTab("users");
+}
+</script>
+</body>
+</html>
