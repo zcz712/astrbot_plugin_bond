@@ -1,11 +1,11 @@
 name: astrbot_plugin_bond
 display_name: 情感好感度
-desc: '情感好感度系统：全局 per-user 的好感/亲密档案、关系印象与近事，复用 livingmemory 白名单作为唯一范围门；支持标注剥离、判定校准、在场累积、自查/管理命令与漂移监控面板。'
-help: '命令：/好感（自查）；管理员：/设置好感 <QQ> <值>、/设置亲密 <QQ> <值>、/重置关系 <QQ>、/查看关系 <QQ>。运行模式（关/观察/生效）与参数在插件配置中设置；面板从 WebUI 插件页面进入。'
-version: v1.0.0
+desc: '情感好感度系统 v2：全局 per-user 好感/亲密档案、全局心情、关系定位、印象与近事、同场多人感知与 livingmemory 只读旧忆；支持标注剥离、判定校准、好感衰减与亲密回落、在场累积、备份恢复、命令与漂移监控面板。'
+help: '命令：/好感（自查）；管理员：/设置好感 <QQ> <值>、/设置亲密 <QQ> <值>、/重置关系 <QQ>、/查看关系 <QQ>、/好感备份、/好感恢复。运行模式（关/观察/生效）与参数在插件配置中设置；面板从 WebUI 插件页面进入。'
+version: v2.0.0
 author: zcz712
-repo: ''
+repo: https://github.com/zcz712/astrbot_plugin_bond
 views:
   - name: dashboard
     title: 情感好感度面板
-    description: 用户列表、数值调整、事件流与漂移统计
+    description: 用户列表、数值调整、事件流、漂移统计与备份恢复
