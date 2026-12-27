@@ -239,6 +239,7 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
         <th>日期</th><th class="num">判定</th><th class="num">命中率</th><th class="num">漏标率</th>
         <th class="num">平均 raw</th><th class="num">平均生效</th><th class="num">非零占比</th>
         <th class="num">预算触顶</th><th class="num">在场消息</th><th class="num">在场亲密</th>
+        <th class="num" title="J1 身份断言观察：命中请求数 / 已扫描请求数">身份断言</th>
       </tr></thead>
       <tbody id="stats-daily"></tbody>
     </table>
@@ -752,6 +753,7 @@ function renderStats(d) {
     card("好感非零占比", pct(t.nonzero_rate), "生效非零 " + pct(t.applied_nonzero_rate)),
     card("日预算触顶", String(t.budget_hits == null ? 0 : t.budget_hits), "超预算截断的轮次"),
     card("在场累积", fmtNum(t.passive_intim), "消息 " + (t.passive_msgs || 0) + " 条"),
+    card("身份断言命中（J1）", String(t.identity_hits == null ? 0 : t.identity_hits) + " 次", "扫描 " + (t.identity_checks || 0) + " 次请求 · 命中率 " + pct(t.identity_rate)),
     card("档案数", String(t.users == null ? 0 : t.users), "事件 " + (t.events || 0) + " 条"),
   ];
   $("#stats-cards").innerHTML = cards.join("");
@@ -769,6 +771,7 @@ function renderStats(d) {
     + "<td class=\"num\">" + (r.budget_hits || 0) + "</td>"
     + "<td class=\"num\">" + (r.passive_msgs || 0) + "</td>"
     + "<td class=\"num\">" + fmtNum(r.passive_intim) + "</td>"
+    + "<td class=\"num\">" + (r.identity_hits || 0) + " / " + (r.identity_checks || 0) + "</td>"
     + "</tr>").join("");
 
   const stages = (d && d.stages) || [];

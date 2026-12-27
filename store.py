@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS daily_stats (
     budget_hits INTEGER NOT NULL DEFAULT 0,
     passive_msgs INTEGER NOT NULL DEFAULT 0,
     passive_intim REAL NOT NULL DEFAULT 0,
-    identity_hits INTEGER NOT NULL DEFAULT 0
+    identity_hits INTEGER NOT NULL DEFAULT 0,
+    identity_checks INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS decay_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -203,6 +204,7 @@ class Store:
                     self._migrate_v1_to_v2_locked()
                 if self.schema_version >= 2:
                     self._con.executescript(_SCHEMA)
+                    self._ensure_daily_columns_locked()
                     self._con.execute("PRAGMA user_version=2")
                     self._con.commit()
             else:
@@ -239,6 +241,20 @@ class Store:
         except Exception:
             return set()
 
+    def _ensure_daily_columns_locked(self) -> None:
+        """v2 增量列补齐（幂等）：J1 观察字段 identity_hits / identity_checks。"""
+        cols = self._columns_locked(self._con, "daily_stats")
+        if not cols:
+            return
+        if "identity_hits" not in cols:
+            self._con.execute(
+                "ALTER TABLE daily_stats ADD COLUMN identity_hits INTEGER NOT NULL DEFAULT 0"
+            )
+        if "identity_checks" not in cols:
+            self._con.execute(
+                "ALTER TABLE daily_stats ADD COLUMN identity_checks INTEGER NOT NULL DEFAULT 0"
+            )
+
     def _migrate_v1_to_v2_locked(self) -> None:
         """v1 -> v2：先做 pre-v2 快照；备份/迁移失败保持 v1 结构不变。"""
         if self.db_path == ":memory:" and not self.backups_dir:
@@ -270,11 +286,6 @@ class Store:
             if "intim_down_today" not in user_cols:
                 self._con.execute(
                     "ALTER TABLE users ADD COLUMN intim_down_today REAL NOT NULL DEFAULT 0"
-                )
-            stat_cols = self._columns_locked(self._con, "daily_stats")
-            if stat_cols and "identity_hits" not in stat_cols:
-                self._con.execute(
-                    "ALTER TABLE daily_stats ADD COLUMN identity_hits INTEGER NOT NULL DEFAULT 0"
                 )
             self._con.execute(
                 """CREATE TABLE IF NOT EXISTS decay_log (
@@ -919,6 +930,27 @@ class Store:
             )
             self._commit_locked()
 
+    def record_identity_scan(
+        self, hit: bool, *, now: int | float | None = None
+    ) -> str:
+        """J1 观察：记录一次 LLM 请求的上下文扫描（checks +1；命中则 hits +1）。
+
+        只记整型计数，不落任何文本；day_key 按本地自然日。
+        """
+        ts = int(time.time() if now is None else now)
+        key = self._local_day(ts)
+        with self._lock:
+            self._con.execute(
+                """INSERT INTO daily_stats (day_key, identity_hits, identity_checks)
+                   VALUES (?, ?, 1)
+                   ON CONFLICT(day_key) DO UPDATE SET
+                     identity_hits = identity_hits + excluded.identity_hits,
+                     identity_checks = identity_checks + excluded.identity_checks""",
+                (key, 1 if hit else 0),
+            )
+            self._commit_locked()
+        return key
+
     @staticmethod
     def _local_day(ts: int | float) -> str:
         return datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d")
@@ -969,6 +1001,8 @@ class Store:
                     "budget_hits": 0,
                     "passive_msgs": 0,
                     "passive_intim": 0.0,
+                    "identity_hits": 0,
+                    "identity_checks": 0,
                 }
             return daily_map[day]
 
@@ -993,6 +1027,11 @@ class Store:
             b["budget_hits"] += int(s["budget_hits"] or 0)
             b["passive_msgs"] += int(s["passive_msgs"] or 0)
             b["passive_intim"] += float(s["passive_intim"] or 0)
+            keys = s.keys()
+            if "identity_hits" in keys:
+                b["identity_hits"] += int(s["identity_hits"] or 0)
+            if "identity_checks" in keys:
+                b["identity_checks"] += int(s["identity_checks"] or 0)
 
         def mean(total: float, n: int) -> float | None:
             return round(total / n, 4) if n else None
@@ -1014,6 +1053,8 @@ class Store:
             "budget_hits": 0,
             "passive_msgs": 0,
             "passive_intim": 0.0,
+            "identity_hits": 0,
+            "identity_checks": 0,
         }
         for day in sorted(daily_map):
             b = daily_map[day]
@@ -1033,10 +1074,12 @@ class Store:
                     "budget_hits": b["budget_hits"],
                     "passive_msgs": b["passive_msgs"],
                     "passive_intim": round(b["passive_intim"], 4),
+                    "identity_hits": b["identity_hits"],
+                    "identity_checks": b["identity_checks"],
                 }
             )
             for k in ("judgments", "missed", "nonzero_raw", "nonzero_applied",
-                      "budget_hits", "passive_msgs"):
+                      "budget_hits", "passive_msgs", "identity_hits", "identity_checks"):
                 totals[k] += b[k]
             for k in ("fav_raw_sum", "fav_applied_sum", "int_raw_sum",
                       "int_applied_sum", "passive_intim"):
@@ -1068,6 +1111,11 @@ class Store:
                 "budget_hits": totals["budget_hits"],
                 "passive_msgs": totals["passive_msgs"],
                 "passive_intim": round(totals["passive_intim"], 4),
+                "identity_hits": totals["identity_hits"],
+                "identity_checks": totals["identity_checks"],
+                "identity_rate": rate(
+                    totals["identity_hits"], totals["identity_checks"]
+                ),
             },
             "daily": daily,
             "stages": [{"stage": k, "count": v} for k, v in stages.items()],

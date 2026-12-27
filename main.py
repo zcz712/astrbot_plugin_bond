@@ -39,6 +39,7 @@ from .admin import (
     update_user_profile,
 )
 from .dynamic import anchor_phrase, build_dynamic_line
+from .identity import request_has_identity_assertion
 from .judgment import process_judgment
 from .lm_bridge import recall_old_memories, should_recall
 from .mention import build_mention_lines
@@ -972,6 +973,15 @@ class BondPlugin(Star):
                 return
             if not self.is_event_allowed(event):
                 return
+
+            # J1 身份断言观察：只统计请求上下文中“自称 AI/人工智能/语言模型”类断言
+            # （每请求最多计 1 次；不落原文、不改写请求或历史；任何异常不影响注入）
+            if self.store is not None:
+                try:
+                    hit = request_has_identity_assertion(req)
+                    self.store.record_identity_scan(hit, now=int(time.time()))
+                except Exception as e:
+                    logger.warning(f"[bond] 身份断言计数失败，已跳过: {e}")
 
             policy = policy_for(settings.mode)
             if settings.mode == "active":
