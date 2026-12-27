@@ -260,15 +260,11 @@ def build_dynamic_line(
         f"｜上次见面：{relative_time(last_seen, now)}"
     )
     lines = [first]
-    # A1 全局心情：仅加状态短语与缘由（分数不注入）；预算裁剪时最后才动它
+    # A1 全局心情：仅加状态短语（不含缘由、分数不注入）；预算裁剪时最后才动它
     mood_data = mood or {}
     mood_label = str(mood_data.get("label") or "").strip()
     if mood_label:
-        mood_reason = str(mood_data.get("reason") or "").strip()
-        today_line = f"【今日】{mood_label}"
-        if mood_reason:
-            today_line += f"｜缘由：{mood_reason}"
-        lines.insert(0, today_line)
+        lines.insert(0, f"【今日】{mood_label}")
     impression = str(data.get("impression") or "").strip()
     if impression:
         lines.append(f"印象：{impression}")

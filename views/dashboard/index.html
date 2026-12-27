@@ -26,8 +26,13 @@ button.warn{background:#7f1d1d;color:#fff;border-color:#7f1d1d}
 select,input,textarea{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-size:13px}
 textarea{width:100%;min-height:72px;resize:vertical;font-family:inherit;line-height:1.6}
 .err{background:#7f1d1d;color:#fff;padding:10px 12px;border-radius:8px;margin-bottom:12px;display:none;white-space:pre-wrap}
-.toast{position:fixed;right:16px;bottom:16px;background:var(--card);border:1px solid var(--line);color:var(--fg);
+.toast{position:fixed;right:16px;top:16px;background:var(--card);border:1px solid var(--line);color:var(--fg);
   padding:10px 14px;border-radius:10px;display:none;box-shadow:0 4px 16px rgba(0,0,0,.25);z-index:9;max-width:60vw}
+.modal-mask{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.35);z-index:20;padding:8px}
+.modal{position:absolute;left:50%;transform:translateX(-50%);width:min(440px,calc(100% - 24px));background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.modal-title{font-size:14px;font-weight:600;margin-bottom:6px}
+.modal-msg{font-size:13px;white-space:pre-wrap;line-height:1.7;max-height:50vh;overflow:auto;word-break:break-word}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
 .card .k{color:var(--muted);font-size:12px}
@@ -63,13 +68,51 @@ tr.click:hover{background:var(--bg)}
 .detail{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;line-height:1.7}
 .mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Consolas,monospace}
 pre.ev{white-space:pre-wrap;word-break:break-all}
+.mood-link{cursor:pointer}
+.mood-link:hover{color:var(--accent)}
+.bar-row{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}
+.bar-row:last-child{border-bottom:none}
+.bar-name{width:112px;flex:none}
+.bar-track{flex:1;min-width:80px;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.bar-fill{height:8px;border-radius:4px;background:var(--accent)}
+.bar-fill.neg{background:var(--red)}
+.bar-val{width:104px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar-delta{width:44px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cfg-layout{display:grid;grid-template-columns:170px minmax(0,1fr);gap:14px;align-items:start}
+.cfg-nav{display:flex;flex-direction:column;gap:2px;align-content:start;position:sticky;top:10px}
+.cfg-nav button{text-align:left;border:none;background:transparent;color:var(--muted);padding:6px 10px;border-radius:8px}
+.cfg-nav button.on{background:var(--accent);color:#fff}
+.cfg-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start}
+.cfg-card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);min-width:0}
+.cfg-card.wide{grid-column:1/-1}
+.cfg-card-head{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;background:var(--bg);user-select:none}
+.cfg-card-head h3{font-size:13px;margin:0;flex:1}
+.cfg-card-meta{color:var(--muted);font-size:11px}
+.cfg-card-toggle{border:none;background:transparent;color:var(--accent);padding:2px 4px;font-size:12px}
+.cfg-card-body{padding:2px 12px 10px}
+.cfg-card.collapsed .cfg-card-body{display:none}
+.cfg-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 14px}
+.cfg-field{padding:8px 0;border-bottom:1px dashed var(--line);min-width:0}
+.cfg-field.wide{grid-column:1/-1}
+.cfg-field .cfg-head{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.cfg-field .cfg-title{font-size:13px}
+.cfg-field .cfg-key{color:var(--muted);font-size:11px;font-family:ui-monospace,Consolas,monospace}
+.cfg-field .cfg-ctrl{margin-top:5px}
+.cfg-field input[type=text],.cfg-field input[type=number],.cfg-field input[type=password],.cfg-field select{width:100%;min-width:0;max-width:100%}
+.cfg-field input[type=password]{width:auto;flex:1;min-width:160px}
+.cfg-field textarea{width:100%}
+.cfg-field .cfg-hint{color:var(--muted);font-size:11px;margin-top:4px;line-height:1.55}
+.cfg-field .cfg-err{color:var(--red);font-size:12px;margin-top:4px}
+.cfg-link{color:var(--muted);font-size:11px;cursor:pointer;white-space:nowrap}
+.cfg-link:hover{color:var(--accent)}
+@media (max-width:720px){.cfg-layout{grid-template-columns:1fr}.cfg-nav{flex-direction:row;flex-wrap:wrap;position:static}.cfg-cards{grid-template-columns:1fr}}
 [hidden]{display:none !important}
 </style>
 </head>
 <body>
 <h1>💗 情感好感度面板</h1>
 <div class="sub">全局 per-user 档案 · 好感 -100~100 / 亲密 0~100 · 仅展示，判定与注入由 AstrBot 管线完成</div>
-<div class="sub" id="mood-line" hidden></div>
+<div class="sub mood-link" id="mood-line" hidden></div>
 <div class="err" id="err"></div>
 <div class="toast" id="toast"></div>
 
@@ -78,6 +121,8 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
   <button class="tab" data-tab="adjust">数值调整</button>
   <button class="tab" data-tab="events">事件流</button>
   <button class="tab" data-tab="stats">统计</button>
+  <button class="tab" data-tab="mood">全局心情</button>
+  <button class="tab" data-tab="config">配置</button>
 </div>
 
 <!-- 用户列表 -->
@@ -85,6 +130,17 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
   <div class="panel">
     <div class="toolbar">
       <input id="user-search" placeholder="按 QQ 号 / 阶段 / 印象筛选…" style="min-width:240px">
+      <span class="muted small">排序</span>
+      <select id="users-sort" title="用户列表排序方式">
+        <option value="last_seen_desc">最近出现（新→旧）</option>
+        <option value="last_judged_desc">最近判定（新→旧）</option>
+        <option value="fav_desc">好感（高→低）</option>
+        <option value="fav_asc">好感（低→高）</option>
+        <option value="intim_desc">亲密（高→低）</option>
+        <option value="intim_asc">亲密（低→高）</option>
+        <option value="stage_desc">阶段（高→低）</option>
+        <option value="qq_asc">QQ 号（升序）</option>
+      </select>
       <span class="spacer"></span>
       <span class="muted small" id="users-count"></span>
       <button id="users-refresh">刷新</button>
@@ -209,8 +265,71 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
   </div>
 </div>
 
+<!-- 全局心情（只读） -->
+<div class="tabs-view" id="view-mood">
+  <div class="panel">
+    <div class="toolbar">
+      <h2 style="margin:0">全局心情</h2>
+      <span class="muted small">只读视图，不写库；状态短语由精力（0~100）与 8 维情绪（各 0~100）共同映射</span>
+      <span class="spacer"></span>
+      <button id="mood-refresh">刷新</button>
+    </div>
+    <div class="sub" id="mood-status" hidden></div>
+    <div class="cards" id="mood-cards"></div>
+  </div>
+  <div class="panel">
+    <h2>8 维情绪与精力（当前 / 当日基线）</h2>
+    <div id="mood-emotions"></div>
+    <div id="mood-energy"></div>
+  </div>
+  <div class="panel">
+    <h2>机制参数</h2>
+    <div class="muted small" id="mood-rules" style="white-space:pre-wrap;line-height:1.8"></div>
+  </div>
+</div>
+
+<!-- 配置 -->
+<div class="tabs-view" id="view-config">
+  <div class="panel">
+    <div class="toolbar">
+      <h2 style="margin:0">插件配置</h2>
+      <span class="muted small">保存后写入插件配置文件并即时生效，无需重载；敏感项不回显</span>
+      <span class="spacer"></span>
+      <span class="muted small" id="config-dirty"></span>
+      <button id="config-refresh">重新读取</button>
+      <button class="primary" id="config-save">保存</button>
+    </div>
+    <div class="muted small">修改在点击保存后统一校验并写入；mode、thresholds / stage_names、whitelist_path、fixed_protocol 属于危险项，保存前会再次确认。与 AstrBot 自带插件配置页读写同一文件，请勿同时修改。</div>
+  </div>
+  <div class="panel">
+    <div class="cfg-layout">
+      <div class="cfg-nav" id="config-nav"></div>
+      <div>
+        <div class="toolbar" style="margin-bottom:10px">
+          <button type="button" id="config-expand-all">全部展开</button>
+          <button type="button" id="config-collapse-all">全部收起</button>
+          <span class="muted small">按组折叠为卡片；点左侧分组或卡片标题可展开/收起</span>
+        </div>
+        <div class="cfg-cards" id="config-form"></div>
+      </div>
+    </div>
+    <div class="muted small" id="config-empty" hidden>配置读取失败或为空。</div>
+  </div>
+</div>
+
+<div class="modal-mask" id="modal-mask" hidden>
+  <div class="modal" id="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-title" id="modal-title">请确认</div>
+    <div class="modal-msg" id="modal-msg"></div>
+    <div class="modal-actions">
+      <button type="button" id="modal-cancel">取消</button>
+      <button type="button" class="primary" id="modal-ok">确定</button>
+    </div>
+  </div>
+</div>
+
 <script>
-const STATE = { tab: "users", bridge: null, users: [], events: [], selectedUid: "", detail: null, backups: [], loaded: { users: false, events: false, stats: false } };
+const STATE = { tab: "users", bridge: null, users: [], stageOrder: [], events: [], selectedUid: "", detail: null, backups: [], mood: null, config: null, cfgCollapsed: null, loaded: { users: false, events: false, stats: false, mood: false, config: false } };
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -271,9 +390,53 @@ function b64url(s) {
   return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 let toastTimer = null;
-function toast(msg) {
-  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = "none"; }, 3200);
+function toast(msg, anchor) {
+  const t = $("#toast");
+  if (!t) return;
+  t.textContent = msg;
+  let placed = false;
+  if (anchor && typeof anchor.getBoundingClientRect === "function") {
+    const r = anchor.getBoundingClientRect();
+    if (r && Number.isFinite(r.top) && Number.isFinite(r.bottom)) {
+      t.style.position = "absolute";
+      t.style.top = Math.round(r.bottom + (window.scrollY || 0) + 6) + "px";
+      placed = true;
+    }
+  }
+  if (!placed) { t.style.position = "fixed"; t.style.top = "16px"; }
+  t.style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = "none"; }, 3600);
+}
+let modalResolve = null;
+function closeModal(ok) {
+  const mask = $("#modal-mask");
+  if (mask) mask.hidden = true;
+  const resolve = modalResolve;
+  modalResolve = null;
+  if (resolve) resolve(!!ok);
+}
+function uiConfirm(message, opts) {
+  return new Promise((resolve) => {
+    const mask = $("#modal-mask");
+    const box = $("#modal-box");
+    if (!mask || !box) { resolve(false); return; }
+    const anchor = opts && opts.anchor ? opts.anchor : null;
+    const title = (opts && opts.title) || "请确认";
+    const titleEl = $("#modal-title");
+    if (titleEl) titleEl.textContent = title;
+    const msgEl = $("#modal-msg");
+    if (msgEl) msgEl.textContent = String(message || "");
+    let top = 12;
+    if (anchor && typeof anchor.getBoundingClientRect === "function") {
+      const r = anchor.getBoundingClientRect();
+      if (r && Number.isFinite(r.top)) top = Math.max(12, Math.round(r.top + (window.scrollY || 0) - 8));
+    }
+    box.style.top = top + "px";
+    mask.hidden = false;
+    modalResolve = resolve;
+    const okBtn = $("#modal-ok");
+    if (okBtn && typeof okBtn.focus === "function") { try { okBtn.focus(); } catch (e) { /* 忽略 */ } }
+  });
 }
 function showErr(msg) { const e = $("#err"); e.style.display = "block"; e.textContent = String(msg || e.textContent); }
 function clearErr() { $("#err").style.display = "none"; }
@@ -283,20 +446,65 @@ function renderMood(m) {
   if (!el) return;
   const label = m && m.label ? String(m.label) : "";
   if (!label) { el.textContent = ""; el.hidden = true; return; }
-  const reason = m && m.reason ? String(m.reason) : "";
-  el.textContent = "今日状态：" + label + (reason ? "｜缘由：" + reason : "");
+  el.textContent = "今日状态：" + label;
   el.hidden = false;
 }
 
 // ==================== 用户列表 ====================
+const DEFAULT_STAGE_ORDER = ["陌生人", "听众", "朋友", "挚友", "重要的人"];
+function stageRank(name) {
+  const order = (STATE.stageOrder && STATE.stageOrder.length) ? STATE.stageOrder : DEFAULT_STAGE_ORDER;
+  const idx = order.indexOf(String(name || ""));
+  return idx < 0 ? -1 : idx;
+}
+function userNum(u, key) {
+  const n = Number(u && u[key]);
+  return Number.isFinite(n) ? n : 0;
+}
+function userTs(u, key) {
+  const n = Number(u && u[key]);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+function cmpUserIds(a, b) {
+  const x = String((a && a.user_id) || "");
+  const y = String((b && b.user_id) || "");
+  if (/^\d+$/.test(x) && /^\d+$/.test(y) && x.length !== y.length) return x.length - y.length;
+  return x < y ? -1 : (x > y ? 1 : 0);
+}
+function sortUsers(list) {
+  const mode = ($("#users-sort") && $("#users-sort").value) || "last_seen_desc";
+  const rows = (list || []).slice();
+  const byTsDesc = (key) => (a, b) => {
+    const ta = userTs(a, key);
+    const tb = userTs(b, key);
+    if (ta === null && tb === null) return cmpUserIds(a, b);
+    if (ta === null) return 1;
+    if (tb === null) return -1;
+    return (tb - ta) || cmpUserIds(a, b);
+  };
+  const byNum = (key, dir) => (a, b) => ((userNum(a, key) - userNum(b, key)) * dir) || cmpUserIds(a, b);
+  switch (mode) {
+    case "last_judged_desc": return rows.sort(byTsDesc("last_judged_at"));
+    case "fav_desc": return rows.sort(byNum("fav", -1));
+    case "fav_asc": return rows.sort(byNum("fav", 1));
+    case "intim_desc": return rows.sort(byNum("intim", -1));
+    case "intim_asc": return rows.sort(byNum("intim", 1));
+    case "stage_desc":
+      return rows.sort((a, b) => (stageRank(b.stage_shown) - stageRank(a.stage_shown)) || byNum("fav", -1)(a, b));
+    case "qq_asc": return rows.sort(cmpUserIds);
+    case "last_seen_desc":
+    default: return rows.sort(byTsDesc("last_seen_at"));
+  }
+}
 function renderUsers() {
   const q = ($("#user-search").value || "").trim().toLowerCase();
-  const list = STATE.users.filter((u) => {
+  const filtered = STATE.users.filter((u) => {
     if (!q) return true;
     return String(u.user_id || "").toLowerCase().includes(q)
       || String(u.stage_shown || "").toLowerCase().includes(q)
       || String(u.impression || "").toLowerCase().includes(q);
   });
+  const list = sortUsers(filtered);
   $("#users-count").textContent = "共 " + STATE.users.length + " 人" + (q ? "，筛选出 " + list.length + " 人" : "");
   $("#users-empty").hidden = list.length > 0;
   $("#users-body").innerHTML = list.map((u) => {
@@ -320,6 +528,7 @@ async function loadUsers() {
   try {
     const d = await api("users/300");
     STATE.users = d.users || [];
+    STATE.stageOrder = Array.isArray(d.stage_order) ? d.stage_order : [];
     renderMood(d.mood);
     STATE.loaded.users = true;
     renderUsers();
@@ -413,17 +622,18 @@ function clearDetailViews() {
   ["#detail-events-panel", "#detail-judgments-panel", "#detail-timeline-panel"].forEach((sel) => { const el = $(sel); if (el) el.hidden = true; });
   ["#detail-events", "#detail-judgments", "#detail-stage-log", "#detail-decays"].forEach((sel) => { const el = $(sel); if (el) el.innerHTML = ""; });
 }
-async function deleteDetailEvent(eventId) {
+async function deleteDetailEvent(eventId, anchor) {
   clearErr();
   const uid = String($("#adj-uid").value || STATE.selectedUid || "").trim();
   if (!uid) { showErr("请先读取档案"); return; }
-  const ok = typeof window.confirm === "function"
-    ? window.confirm("确定删除这条近事？\n删除近事不会自动改写印象/关系定位，印象里可能仍提到这件事；需要时请在详情中手动修改印象")
-    : true;
+  const ok = await uiConfirm(
+    "确定删除这条近事？\n删除近事不会自动改写印象/关系定位，印象里可能仍提到这件事；需要时请在详情中手动修改印象",
+    { anchor: anchor, title: "删除近事" }
+  );
   if (!ok) return;
   try {
     const d = await api("delete_event/" + b64url(JSON.stringify({ user_id: uid, event_id: Number(eventId) })), "POST", {});
-    toast(d && d.deleted ? "✅ 已删除该条近事" : "该近事已不存在");
+    toast(d && d.deleted ? "✅ 已删除该条近事" : "该近事已不存在", anchor);
     await loadUser(uid);
     await loadUsers();
     STATE.loaded.stats = false;
@@ -458,7 +668,7 @@ async function saveAdjust() {
   if (payload.fav === undefined && payload.intim === undefined) { showErr("至少填写好感或亲密之一"); return; }
   try {
     await api("adjust/" + b64url(JSON.stringify(payload)), "POST", {});
-    toast("✅ 已保存调整");
+    toast("✅ 已保存调整", $("#adj-save"));
     await loadUser(uid);
     await loadUsers();
     STATE.loaded.stats = false;
@@ -474,7 +684,7 @@ async function saveProfile() {
   if (impression.length > 120) { showErr("印象最多 120 字"); return; }
   try {
     await api("update/" + b64url(JSON.stringify({ user_id: uid, relation_label: relation_label, impression: impression })), "POST", {});
-    toast("✅ 已保存定位与印象");
+    toast("✅ 已保存定位与印象", $("#adj-profile-save"));
     await loadUser(uid);
     await loadUsers();
     STATE.loaded.stats = false;
@@ -484,10 +694,11 @@ async function resetRelation() {
   clearErr();
   const uid = String($("#adj-uid").value || "").trim();
   if (!uid) { showErr("请输入 QQ 号"); return; }
-  if (typeof window.confirm === "function" && !window.confirm("确定重置 QQ " + uid + " 的全部关系档案？此操作不可撤销。")) return;
+  const ok = await uiConfirm("确定重置 QQ " + uid + " 的全部关系档案？此操作不可撤销。", { anchor: $("#adj-reset"), title: "重置关系档案" });
+  if (!ok) return;
   try {
     const d = await api("reset/" + b64url(JSON.stringify({ user_id: uid })), "POST", {});
-    toast(d && d.reset ? "✅ 已重置档案" : "该用户原本无档案");
+    toast(d && d.reset ? "✅ 已重置档案" : "该用户原本无档案", $("#adj-reset"));
     STATE.selectedUid = "";
     clearDetailViews();
     $("#adj-detail").textContent = "档案已重置。";
@@ -629,25 +840,23 @@ async function createBackup() {
   clearErr();
   try {
     const meta = await api("backup_create/" + b64url("{}"), "POST", {});
-    toast("✅ 已创建备份：" + ((meta && meta.file) || ""));
+    toast("✅ 已创建备份：" + ((meta && meta.file) || ""), $("#backup-create"));
     await loadBackups();
   } catch (e) { showErr("创建备份失败：" + (e && e.message ? e.message : e)); }
 }
-function confirmTwice(msg1, msg2) {
-  if (typeof window.confirm === "function") {
-    if (!window.confirm(msg1)) return false;
-    if (!window.confirm(msg2)) return false;
-  }
+async function confirmTwice(msg1, msg2, anchor) {
+  if (!(await uiConfirm(msg1, { anchor: anchor, title: "恢复备份" }))) return false;
+  if (!(await uiConfirm(msg2, { anchor: anchor, title: "恢复备份（再次确认）" }))) return false;
   return true;
 }
-async function restoreBackup(filename) {
+async function restoreBackup(filename, anchor) {
   clearErr();
   const msg1 = "确定要恢复备份 " + filename + " 吗？当前关系数据将被替换。";
   const msg2 = "再次确认：恢复是破坏性操作（恢复前会自动生成当前快照），确实继续恢复 " + filename + " 吗？";
-  if (!confirmTwice(msg1, msg2)) return;
+  if (!(await confirmTwice(msg1, msg2, anchor))) return;
   try {
     await api("backup_restore/" + b64url(JSON.stringify({ file: filename })), "POST", {});
-    toast("✅ 已恢复备份：" + filename);
+    toast("✅ 已恢复备份：" + filename, anchor);
     STATE.selectedUid = "";
     STATE.loaded.users = false;
     STATE.loaded.events = false;
@@ -663,6 +872,474 @@ async function restoreBackup(filename) {
   } catch (e) { showErr("恢复失败：" + (e && e.message ? e.message : e)); }
 }
 
+// ==================== 全局心情（只读） ====================
+const MOOD_DIM_NAMES = { joy: "喜悦", trust: "信任", anticipation: "期待", surprise: "惊讶", sadness: "低落", disgust: "嫌弃", anger: "烦躁", fear: "不安" };
+function clampPct(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+function moodDimName(dim) {
+  return MOOD_DIM_NAMES[dim] ? MOOD_DIM_NAMES[dim] + " " + dim : String(dim);
+}
+function moodRemainText(ts) {
+  const n = Number(ts || 0);
+  if (!n) return "";
+  const left = n - Math.floor(Date.now() / 1000);
+  if (left <= 0) return "可换词";
+  return "约 " + Math.max(1, Math.round(left / 60)) + " 分钟后可换词";
+}
+function moodBarRow(key, curV, baseV, isNeg, displayName) {
+  const name = displayName || moodDimName(key);
+  const hasCur = curV !== null && curV !== undefined && Number.isFinite(Number(curV));
+  const cur = hasCur ? Math.max(0, Math.min(100, Number(curV))) : null;
+  const base = Math.max(0, Math.min(100, Number(baseV) || 0));
+  const w = clampPct(hasCur ? cur : base);
+  const delta = hasCur ? Math.round((cur - base) * 10) / 10 : null;
+  const fillCls = "bar-fill" + (isNeg ? " neg" : "");
+  const valText = hasCur ? (fmtNum(cur) + " / " + fmtNum(base)) : ("基线 " + fmtNum(base));
+  const dText = delta === null ? "" : (delta === 0 ? "+0" : (delta > 0 ? "+" : "") + fmtNum(delta));
+  return "<div class=\"bar-row\" data-dim=\"" + esc(key) + "\">"
+    + "<span class=\"bar-name\">" + esc(name) + "</span>"
+    + "<div class=\"bar-track\"><div class=\"" + fillCls + "\" style=\"width:" + w + "%\"></div></div>"
+    + "<span class=\"bar-val\">" + esc(valText) + "</span>"
+    + "<span class=\"bar-delta muted\">" + esc(dText) + "</span>"
+    + "</div>";
+}
+function renderMoodPage(d) {
+  const cur = (d && d.current) || null;
+  const base = (d && d.baseline) || {};
+  const dims = Array.isArray(d && d.dims) ? d.dims : [];
+  const neg = new Set(Array.isArray(d && d.negative_dims) ? d.negative_dims : []);
+  const status = $("#mood-status");
+  if (status) {
+    if (!d) { status.textContent = "暂无数据。"; status.hidden = false; }
+    else if (!d.enabled) { status.textContent = "全局心情已关闭（mood_enabled = false）：不更新、不注入今日状态；下方为当日基线与机制参数。"; status.hidden = false; }
+    else if (!d.active) { status.textContent = "当前运行模式为 " + String(d.mode || "") + "（非 active）：不更新、不注入今日状态；下方为当日基线与机制参数。"; status.hidden = false; }
+    else { status.textContent = ""; status.hidden = true; }
+  }
+  const cards = [];
+  cards.push(card("今日状态", cur ? cur.label : "—", cur ? ("日期 " + (cur.day_key || "—") + " · 状态更新 " + fmtTime(cur.updated_at)) : "尚未生成（active 后首条对话写入）"));
+  cards.push(card("精力", cur ? (fmtNum(cur.energy) + " / 100") : "—", "当日基线 " + fmtNum(base.energy) + (base.night_penalty_applied ? ("（夜间已 −" + fmtNum(d.night_penalty) + "）") : "")));
+  cards.push(card("今日场景", base.scenario_key || "—", "场景精力 " + fmtNum(base.scenario_energy) + (base.night_penalty_applied ? " · 夜间" : "")));
+  let topDim = "";
+  let topVal = -1;
+  if (cur && cur.emotions) {
+    dims.forEach((k) => { const v = Number(cur.emotions[k] || 0); if (v > topVal) { topVal = v; topDim = k; } });
+  }
+  cards.push(card("最高情绪维度", (cur && topDim) ? (moodDimName(topDim) + " " + fmtNum(topVal)) : "—", (cur && topDim) ? ("主导阈值 " + fmtNum(d.dominant_threshold) + "，未达阈值时状态更平缓") : "—"));
+  const throttleText = cur ? (d.next_label_change_at ? moodRemainText(d.next_label_change_at) : "可换词") : "—";
+  cards.push(card("换词节流", throttleText, "最短间隔 " + Math.round(Number(d.label_throttle_seconds || 0) / 60) + " 分钟"));
+  const cardsEl = $("#mood-cards");
+  if (cardsEl) cardsEl.innerHTML = cards.join("");
+
+  const emoEl = $("#mood-emotions");
+  if (emoEl) {
+    const baseEmo = base.emotions || {};
+    emoEl.innerHTML = dims.length
+      ? dims.map((k) => moodBarRow(k, cur && cur.emotions ? cur.emotions[k] : null, baseEmo[k], neg.has(k))).join("")
+      : "<div class=\"muted small\">暂无维度数据。</div>";
+  }
+  const energyEl = $("#mood-energy");
+  if (energyEl) {
+    energyEl.innerHTML = dims.length
+      ? moodBarRow("energy", cur ? cur.energy : null, base.energy, false, "精力 energy")
+      : "";
+  }
+  const rulesEl = $("#mood-rules");
+  if (rulesEl && d) {
+    const dec = d.decay || {};
+    const bands = d.energy_bands || {};
+    const unitMin = Math.round(Number(dec.time_unit_seconds || 0) / 60);
+    const throttleMin = Math.round(Number(d.label_throttle_seconds || 0) / 60);
+    rulesEl.textContent = [
+      "换日：本地 05:00 切换心情日；16 个场景按确定性轮转（相邻两日不重复，场景只决定当日精力与 8 维情绪基线）。",
+      "夜间：23:00–05:59 精力基线 −" + fmtNum(d.night_penalty) + "。",
+      "回落：每轮对话向当日基线回落 ×" + fmtNum(dec.turn) + "；无对话时每 " + unitMin + " 分钟向基线靠 ×" + fmtNum(dec.time_factor) + "（至多 " + fmtNum(dec.time_max_units) + " 个单位，共 " + fmtNum(Number(dec.time_max_units || 0) * unitMin) + " 分钟）。",
+      "短语：主导情绪阈值 " + fmtNum(d.dominant_threshold) + "（最高维度低于它时不按主导情绪选词）；精力档位 高 ≥ " + fmtNum(bands.high) + "、中 ≥ " + fmtNum(bands.mid) + "、低 < " + fmtNum(bands.mid) + "；短语切换最短间隔 " + throttleMin + " 分钟（同日内只换短语，内部数值照常更新）。",
+      "更新来源：仅 active 模式下，请求前扫描本轮消息关键词（否定 / 程度 / 感叹号加权，本地词表不落盘），回复后按判定生效量轻度联动。",
+    ].join("\n");
+  }
+}
+async function loadMood() {
+  clearErr();
+  try {
+    const d = await api("mood");
+    STATE.mood = d;
+    STATE.loaded.mood = true;
+    renderMoodPage(d);
+  } catch (e) { showErr("加载全局心情失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== 插件配置 ====================
+const CFG_DANGER_KEYS = ["mode", "thresholds", "stage_names", "whitelist_path", "fixed_protocol"];
+function cfgKind(f) {
+  if (!f) return "str";
+  if (f.secret) return "secret";
+  if (f.type === "bool") return "bool";
+  if (f.key === "deep_analysis") return "deep";
+  if (f.type === "int") return "int";
+  if (f.type === "float") return "float";
+  if (f.type === "list") return f.key === "habit_factors" ? "list-num" : "list-str";
+  if (f.type === "dict" || f.type === "object") return f.key === "thresholds" ? "thresholds" : "anchors";
+  if (f.type === "text") return "text";
+  return "str";
+}
+function cfgStable(v) {
+  if (Array.isArray(v)) return "[" + v.map(cfgStable).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + cfgStable(v[k])).join(",") + "}";
+  return JSON.stringify(v === undefined ? null : v);
+}
+function cfgAnchorLines(obj) {
+  return Object.keys(obj || {}).map((k) => [k, obj[k]]).sort((a, b) => Number(a[1]) - Number(b[1])).map(([k, v]) => String(k) + " = " + fmtNum(v)).join("\n");
+}
+function cfgListText(list) { return (Array.isArray(list) ? list : []).map((x) => String(x)).join(", "); }
+function cfgThresholdsStages() {
+  const el = $("#cfg-stage_names");
+  if (el) return String(el.value || "").split(/[,，\n]/).map((s) => s.trim()).filter(Boolean);
+  const cfg = STATE.config || {};
+  const vals = (cfg.values && cfg.values.stage_names) || cfg.defaultStages || [];
+  return (Array.isArray(vals) ? vals : []).map((s) => String(s).trim()).filter(Boolean);
+}
+function cfgThresholdsTableHtml(table) {
+  const stages = cfgThresholdsStages().slice(1);
+  if (!stages.length) return "<div class=\"muted small\">请先在阶段名列表填写至少两个阶段（第一个为初始阶段）后再设置门槛。</div>";
+  const src = (table && typeof table === "object") ? table : {};
+  const rows = stages.map((name) => {
+    const item = (src[name] && typeof src[name] === "object") ? src[name] : {};
+    const fav = item.fav === undefined || item.fav === null ? "" : String(item.fav);
+    const intim = item.intim === undefined || item.intim === null ? "" : String(item.intim);
+    return "<tr data-stage=\"" + esc(name) + "\">"
+      + "<td>" + esc(name) + "</td>"
+      + "<td><input type=\"number\" step=\"any\" data-th-fav value=\"" + esc(fav) + "\"></td>"
+      + "<td><input type=\"number\" step=\"any\" data-th-intim value=\"" + esc(intim) + "\"></td>"
+      + "</tr>";
+  }).join("");
+  return "<table id=\"cfg-thresholds\"><thead><tr><th>阶段</th><th class=\"num\">好感门槛 fav（0~100）</th><th class=\"num\">亲密门槛 intim（0~100）</th></tr></thead><tbody>" + rows + "</tbody></table>";
+}
+function cfgReadThresholds() {
+  const table = $("#cfg-thresholds");
+  if (!table) return null;
+  const out = {};
+  table.querySelectorAll("tbody tr").forEach((tr) => {
+    const name = tr.getAttribute("data-stage") || "";
+    const favEl = tr.querySelector("input[data-th-fav]");
+    const intimEl = tr.querySelector("input[data-th-intim]");
+    const fav = favEl && String(favEl.value).trim() !== "" ? Number(favEl.value) : NaN;
+    const intim = intimEl && String(intimEl.value).trim() !== "" ? Number(intimEl.value) : NaN;
+    if (name) out[name] = { fav: fav, intim: intim };
+  });
+  return out;
+}
+function cfgRebuildThresholds(overrideTable) {
+  const box = $("#cfg-thresholds-box");
+  if (!box) return;
+  let src = overrideTable;
+  if (!src) src = $("#cfg-thresholds") ? (cfgReadThresholds() || {}) : {};
+  box.innerHTML = cfgThresholdsTableHtml(src);
+}
+function cfgControlHtml(f, values, secrets) {
+  const key = f.key;
+  const kind = cfgKind(f);
+  const id = "cfg-" + key;
+  const val = values ? values[key] : undefined;
+  if (kind === "secret") {
+    const isSet = !!(secrets && secrets[key] && secrets[key].is_set);
+    return "<div class=\"toolbar\" style=\"margin:0\">"
+      + "<input type=\"password\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"secret\" autocomplete=\"new-password\" placeholder=\"" + (isSet ? "已设置（不回显）；留空表示不改，输入新值覆盖" : "未设置；输入后保存") + "\">"
+      + "<span class=\"muted small\" id=\"" + esc(id) + "-state\">" + (isSet ? "当前：已设置" : "当前：未设置") + "</span>"
+      + "<button type=\"button\" class=\"cfg-secret-clear\" data-key=\"" + esc(key) + "\">清除</button>"
+      + "</div>";
+  }
+  if (kind === "bool") {
+    return "<label class=\"small\"><input type=\"checkbox\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"bool\"" + (val ? " checked" : "") + "> 开启</label>";
+  }
+  if (kind === "deep") {
+    const on = !!(val && val.enabled);
+    return "<label class=\"small\"><input type=\"checkbox\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"deep\"" + (on ? " checked" : "") + "> 启用后台深化</label>";
+  }
+  if (key === "mode") {
+    const opts = ["off", "observe", "active"].map((m) => "<option value=\"" + m + "\"" + (val === m ? " selected" : "") + ">" + m + "</option>").join("");
+    return "<select id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"str\">" + opts + "</select>";
+  }
+  if (kind === "int") {
+    return "<input type=\"number\" step=\"1\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"int\" value=\"" + esc(val == null ? "" : String(val)) + "\">";
+  }
+  if (kind === "float") {
+    return "<input type=\"number\" step=\"any\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"float\" value=\"" + esc(val == null ? "" : String(val)) + "\">";
+  }
+  if (kind === "list-str" || kind === "list-num") {
+    const ph = kind === "list-num"
+      ? "例：1, 0.5, 0.25（逗号分隔）"
+      : (key === "stage_names" ? "例：陌生人, 听众, 朋友, 挚友, 重要的人（逗号分隔，顺序从低到高）" : "逗号分隔；留空表示无");
+    return "<input type=\"text\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"" + kind + "\" value=\"" + esc(cfgListText(val)) + "\" placeholder=\"" + esc(ph) + "\">";
+  }
+  if (kind === "thresholds") {
+    return "<div id=\"cfg-thresholds-box\">" + cfgThresholdsTableHtml(val) + "</div>";
+  }
+  if (kind === "anchors") {
+    return "<textarea id=\"" + esc(id) + "\" rows=\"4\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"anchors\" placeholder=\"每行一条：描述词 = 数值\">" + esc(cfgAnchorLines(val)) + "</textarea>"
+      + "<div class=\"cfg-hint\">每行一条「描述词 = 数值」；数值越小越负面，按数值从小到大插入相邻两锚之间。</div>";
+  }
+  if (kind === "text") {
+    return "<textarea id=\"" + esc(id) + "\" rows=\"9\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"text\">" + esc(val == null ? "" : String(val)) + "</textarea>"
+      + "<div class=\"cfg-hint\"><span id=\"cfg-" + esc(key) + "-len\"></span></div>";
+  }
+  return "<input type=\"text\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"str\" value=\"" + esc(val == null ? "" : String(val)) + "\">";
+}
+function cfgFieldIsWide(f) {
+  if (!f) return false;
+  const kind = cfgKind(f);
+  return kind === "text" || kind === "anchors" || kind === "thresholds" || kind === "secret" || f.key === "stage_names";
+}
+function cfgFieldHtml(f, values, secrets) {
+  const key = f.key;
+  const wide = cfgFieldIsWide(f) ? " wide" : "";
+  return "<div class=\"cfg-field" + wide + "\" data-field=\"" + esc(key) + "\">"
+    + "<div class=\"cfg-head\"><span class=\"cfg-title\">" + esc(f.description || key) + " <span class=\"cfg-key\">" + esc(key) + "</span></span>"
+    + "<span class=\"cfg-link\" data-reset-key=\"" + esc(key) + "\" title=\"恢复为默认值（保存后生效）\">恢复默认</span></div>"
+    + "<div class=\"cfg-ctrl\">" + cfgControlHtml(f, values, secrets) + "</div>"
+    + (f.hint ? "<div class=\"cfg-hint\">" + esc(f.hint) + "</div>" : "")
+    + "<div class=\"cfg-err\" data-err-for=\"" + esc(key) + "\"></div>"
+    + "</div>";
+}
+function cfgCardHtml(g, fields, values, secrets) {
+  const gfields = (g.keys || []).map((k) => fields.find((x) => x.key === k)).filter(Boolean);
+  const wideCard = gfields.length > 6 || gfields.some(cfgFieldIsWide);
+  const collapsed = !!(STATE.cfgCollapsed && STATE.cfgCollapsed[g.id]);
+  const items = gfields.map((f) => cfgFieldHtml(f, values, secrets)).join("");
+  return "<div class=\"cfg-card" + (wideCard ? " wide" : "") + (collapsed ? " collapsed" : "") + "\" id=\"cfg-group-" + esc(g.id) + "\" data-group=\"" + esc(g.id) + "\">"
+    + "<div class=\"cfg-card-head\"><h3>" + esc(g.title) + "</h3>"
+    + "<span class=\"cfg-card-meta\">" + gfields.length + " 项</span>"
+    + "<button type=\"button\" class=\"cfg-card-toggle\">" + (collapsed ? "展开" : "收起") + "</button></div>"
+    + "<div class=\"cfg-card-body\"><div class=\"cfg-fields\">" + items + "</div></div></div>";
+}
+function cfgApplyCollapse(cardEl, collapsed) {
+  if (!cardEl) return;
+  const gid = cardEl.dataset.group;
+  if (!STATE.cfgCollapsed || typeof STATE.cfgCollapsed !== "object") STATE.cfgCollapsed = {};
+  if (collapsed) STATE.cfgCollapsed[gid] = true;
+  else delete STATE.cfgCollapsed[gid];
+  cardEl.classList.toggle("collapsed", !!collapsed);
+  const btn = cardEl.querySelector(".cfg-card-toggle");
+  if (btn) btn.textContent = collapsed ? "展开" : "收起";
+}
+function cfgSetCardCollapsed(gid, collapsed) {
+  const card = $("#cfg-group-" + gid);
+  if (card) { cfgApplyCollapse(card, collapsed); return; }
+  if (!STATE.cfgCollapsed || typeof STATE.cfgCollapsed !== "object") STATE.cfgCollapsed = {};
+  if (collapsed) STATE.cfgCollapsed[gid] = true;
+  else delete STATE.cfgCollapsed[gid];
+}
+function renderConfig(d) {
+  const fields = (d && d.fields) || [];
+  const groups = (d && d.groups) || [];
+  const values = (d && d.values) || {};
+  const secrets = (d && d.secrets) || {};
+  const stageField = fields.find((f) => f.key === "stage_names");
+  STATE.config = { fields: fields, groups: groups, values: values, secrets: secrets, defaultStages: (stageField && stageField.default) || [] };
+  const nav = $("#config-nav");
+  const form = $("#config-form");
+  const empty = $("#config-empty");
+  if (!fields.length) {
+    if (nav) nav.innerHTML = "";
+    if (form) form.innerHTML = "";
+    if (empty) empty.hidden = false;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  if (!STATE.cfgCollapsed || typeof STATE.cfgCollapsed !== "object") {
+    const init = {};
+    groups.forEach((g, i) => { if (i > 0) init[g.id] = true; });
+    STATE.cfgCollapsed = init;
+  }
+  if (nav) {
+    $$(".cfg-nav-item").forEach((b) => b.classList.remove("on"));
+    nav.innerHTML = groups.map((g, i) => "<button type=\"button\" class=\"cfg-nav-item" + (i === 0 ? " on" : "") + "\" data-group=\"" + esc(g.id) + "\">" + esc(g.title) + "</button>").join("");
+  }
+  if (form) {
+    form.innerHTML = "";
+    form.innerHTML = groups.map((g) => cfgCardHtml(g, fields, values, secrets)).join("");
+  }
+  cfgShowErrors({});
+  cfgUpdateCounters();
+  cfgUpdateDirty();
+}
+function cfgUpdateCounters() {
+  const ta = $("#cfg-fixed_protocol");
+  const lenEl = $("#cfg-fixed_protocol-len");
+  if (ta && lenEl) lenEl.textContent = "当前 " + String(ta.value || "").length + " 字（上限 4000 字符）";
+}
+function cfgShowErrors(errors) {
+  const errs = errors || {};
+  $$("[data-err-for]").forEach((el) => {
+    const key = el.getAttribute("data-err-for");
+    el.textContent = errs[key] ? String(errs[key]) : "";
+  });
+}
+function cfgCollect() {
+  const cfg = STATE.config;
+  const out = { updates: {}, changed: [], errors: {}, draft: {} };
+  if (!cfg) return out;
+  for (const f of (cfg.fields || [])) {
+    const key = f.key;
+    const kind = cfgKind(f);
+    try {
+      if (kind === "secret") {
+        const el = $("#cfg-" + key);
+        if (!el) continue;
+        let val = null;
+        if (el.dataset && el.dataset.clear === "1") val = "";
+        else if (String(el.value || "") !== "") val = String(el.value);
+        if (val === null) continue;
+        out.draft[key] = val;
+        out.updates[key] = val;
+        out.changed.push(key);
+        continue;
+      }
+      const el = $("#cfg-" + key);
+      let val;
+      if (kind === "bool") {
+        if (!el) continue;
+        val = !!el.checked;
+      } else if (kind === "deep") {
+        if (!el) continue;
+        val = { enabled: !!el.checked };
+      } else if (kind === "int" || kind === "float") {
+        if (!el) continue;
+        const raw = String(el.value == null ? "" : el.value).trim();
+        if (raw === "") throw new Error("不能为空，请填写数值");
+        const n = Number(raw);
+        if (!Number.isFinite(n)) throw new Error("必须是有限数值");
+        if (kind === "int" && !Number.isInteger(n)) throw new Error("必须是整数");
+        val = n;
+      } else if (kind === "list-str") {
+        if (!el) continue;
+        val = String(el.value || "").split(/[,，\n]/).map((s) => s.trim()).filter(Boolean);
+      } else if (kind === "list-num") {
+        if (!el) continue;
+        const parts = String(el.value || "").split(/[,，\n]/).map((s) => s.trim()).filter(Boolean);
+        if (!parts.length) throw new Error("至少填写一个数值");
+        val = parts.map((s) => { const n = Number(s); if (!Number.isFinite(n)) throw new Error("「" + s + "」不是数值"); return n; });
+      } else if (kind === "thresholds") {
+        if (!$("#cfg-thresholds")) throw new Error("请先在阶段名列表中填写至少两个阶段");
+        const th = cfgReadThresholds() || {};
+        const stages = cfgThresholdsStages().slice(1);
+        for (const st of stages) {
+          const item = th[st];
+          if (!item || !Number.isFinite(item.fav) || !Number.isFinite(item.intim)) throw new Error("阶段「" + st + "」的门槛必须是数值");
+        }
+        val = th;
+      } else if (kind === "anchors") {
+        if (!el) continue;
+        val = {};
+        const lines = String(el.value || "").split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line) continue;
+          const m = line.match(/^(.+?)\s*[=＝:：]\s*(-?\d+(?:\.\d+)?)\s*$/);
+          if (!m) throw new Error("第 " + (i + 1) + " 行格式应为「描述词 = 数值」");
+          val[m[1].trim()] = Number(m[2]);
+        }
+      } else {
+        if (!el) continue;
+        val = String(el.value == null ? "" : el.value);
+      }
+      out.draft[key] = val;
+      const orig = (cfg.values || {})[key];
+      if (cfgStable(val) !== cfgStable(orig)) {
+        out.updates[key] = val;
+        out.changed.push(key);
+      }
+    } catch (e) {
+      out.errors[key] = String(e && e.message ? e.message : e);
+    }
+  }
+  return out;
+}
+function cfgUpdateDirty() {
+  const el = $("#config-dirty");
+  if (!el) return;
+  const res = cfgCollect();
+  const n = res.changed.length;
+  el.textContent = n > 0 ? "有 " + n + " 项未保存" : "";
+}
+function cfgResetField(key) {
+  const cfg = STATE.config;
+  if (!cfg) return;
+  const f = (cfg.fields || []).find((x) => x.key === key);
+  if (!f) return;
+  const kind = cfgKind(f);
+  const val = f.default;
+  const el = $("#cfg-" + key);
+  if (kind === "secret") {
+    if (el) { el.value = ""; el.dataset.clear = "1"; }
+    const st = $("#cfg-" + key + "-state");
+    if (st) st.textContent = "保存后清除";
+  } else if (kind === "bool") {
+    if (el) el.checked = !!val;
+  } else if (kind === "deep") {
+    if (el) el.checked = !!(val && val.enabled);
+  } else if (kind === "thresholds") {
+    cfgRebuildThresholds(val);
+  } else if (kind === "anchors") {
+    if (el) el.value = cfgAnchorLines(val);
+  } else if (kind === "list-str" || kind === "list-num") {
+    if (el) el.value = cfgListText(val);
+    if (key === "stage_names") cfgRebuildThresholds(null);
+  } else if (kind === "int" || kind === "float") {
+    if (el) el.value = val == null ? "" : String(val);
+  } else {
+    if (el) el.value = val == null ? "" : String(val);
+  }
+  cfgUpdateCounters();
+  cfgUpdateDirty();
+}
+async function loadConfig() {
+  clearErr();
+  try {
+    const d = await api("config");
+    STATE.loaded.config = true;
+    renderConfig(d);
+  } catch (e) { showErr("加载配置失败：" + (e && e.message ? e.message : e)); }
+}
+async function saveConfig() {
+  clearErr();
+  if (!STATE.config) { showErr("配置尚未加载"); return; }
+  const res = cfgCollect();
+  cfgShowErrors(res.errors);
+  const errKeys = Object.keys(res.errors);
+  if (errKeys.length) {
+    showErr("配置填写有误：" + errKeys.map((k) => k + "：" + res.errors[k]).join("；"));
+    return;
+  }
+  if (!res.changed.length) { toast("没有需要保存的改动", $("#config-save")); return; }
+  const danger = res.changed.filter((k) => CFG_DANGER_KEYS.indexOf(k) >= 0);
+  if (danger.length) {
+    const msg = "以下改动属于危险配置，保存后立即生效：\n" + danger.join("、")
+      + ((res.updates.thresholds || res.updates.stage_names) ? "\n阶段门槛/阶段名变更会在下次 active 请求时同步，可能改写用户阶段。" : "")
+      + "\n确认保存？";
+    if (!(await uiConfirm(msg, { anchor: $("#config-save"), title: "确认保存配置" }))) return;
+  }
+  try {
+    const r = await api("config_save", "POST", { updates: res.updates });
+    const saved = (r && r.saved) || [];
+    const warns = (r && r.warnings) || [];
+    const touchedMode = saved.indexOf("mode") >= 0 || saved.indexOf("mood_enabled") >= 0;
+    STATE.loaded.config = false;
+    STATE.loaded.mood = false;
+    STATE.loaded.stats = false;
+    await loadConfig();
+    const dirtyEl = $("#config-dirty");
+    if (dirtyEl) {
+      const baseText = saved.length ? ("✅ 已保存 " + saved.length + " 项并生效") : "配置未变化";
+      dirtyEl.textContent = warns.length ? (baseText + "；" + warns.join("；")) : baseText;
+    }
+    if (touchedMode) await loadUsers();
+    toast(saved.length ? ("✅ 已保存 " + saved.length + " 项配置并即时生效" + (warns.length ? "（有提示）" : "")) : "配置未变化", $("#config-save"));
+  } catch (e) { showErr("保存配置失败：" + (e && e.message ? e.message : e)); }
+}
+
 // ==================== Tab 与事件绑定 ====================
 function switchTab(tab) {
   STATE.tab = tab;
@@ -671,11 +1348,14 @@ function switchTab(tab) {
   if (tab === "users" && !STATE.loaded.users) loadUsers();
   if (tab === "events" && !STATE.loaded.events) loadEvents();
   if (tab === "stats") { loadStats(); loadBackups(); }
+  if (tab === "mood") loadMood();
+  if (tab === "config" && !STATE.loaded.config) loadConfig();
 }
 
 $$(".nav .tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 $("#users-refresh").addEventListener("click", loadUsers);
 $("#user-search").addEventListener("input", renderUsers);
+$("#users-sort").addEventListener("change", renderUsers);
 $("#users-body").addEventListener("click", (ev) => {
   const btn = ev.target.closest ? ev.target.closest("button,tr") : null;
   if (!btn) return;
@@ -693,7 +1373,7 @@ $("#event-order").addEventListener("change", renderDetailEvents);
 $("#detail-events").addEventListener("click", (ev) => {
   const btn = ev.target.closest ? ev.target.closest(".del-ev-btn") : null;
   if (!btn) return;
-  deleteDetailEvent(btn.dataset.id);
+  deleteDetailEvent(btn.dataset.id, btn);
 });
 $("#events-refresh").addEventListener("click", loadEvents);
 $("#events-filter").addEventListener("input", renderEvents);
@@ -704,7 +1384,72 @@ $("#backup-create").addEventListener("click", createBackup);
 $("#backup-body").addEventListener("click", (ev) => {
   const btn = ev.target.closest ? ev.target.closest(".restore-backup-btn") : null;
   if (!btn) return;
-  restoreBackup(btn.dataset.file);
+  restoreBackup(btn.dataset.file, btn);
+});
+$("#modal-ok").addEventListener("click", () => closeModal(true));
+$("#modal-cancel").addEventListener("click", () => closeModal(false));
+$("#modal-mask").addEventListener("click", (ev) => { if (ev.target === $("#modal-mask")) closeModal(false); });
+document.addEventListener("keydown", (ev) => {
+  if ((ev.key === "Escape" || ev.key === "Esc") && modalResolve) closeModal(false);
+});
+$("#mood-refresh").addEventListener("click", loadMood);
+const moodLineEl = $("#mood-line");
+if (moodLineEl) {
+  moodLineEl.setAttribute("role", "button");
+  moodLineEl.tabIndex = 0;
+  moodLineEl.title = "查看全局心情";
+  moodLineEl.addEventListener("click", () => switchTab("mood"));
+  moodLineEl.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); switchTab("mood"); }
+  });
+}
+$("#config-refresh").addEventListener("click", () => loadConfig());
+$("#config-save").addEventListener("click", saveConfig);
+$("#config-nav").addEventListener("click", (ev) => {
+  const btn = ev.target.closest ? ev.target.closest(".cfg-nav-item") : null;
+  if (!btn) return;
+  const gid = btn.dataset.group;
+  $$(".cfg-nav-item").forEach((b) => b.classList.toggle("on", b === btn));
+  cfgSetCardCollapsed(gid, false);
+  const target = $("#cfg-group-" + gid);
+  if (target && typeof target.scrollIntoView === "function") {
+    try { target.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { /* 忽略滚动失败 */ }
+  }
+});
+$("#config-expand-all").addEventListener("click", () => {
+  $$("#config-form .cfg-card").forEach((c) => cfgApplyCollapse(c, false));
+});
+$("#config-collapse-all").addEventListener("click", () => {
+  $$("#config-form .cfg-card").forEach((c) => cfgApplyCollapse(c, true));
+});
+$("#config-form").addEventListener("input", (ev) => {
+  const t = ev.target;
+  if (t && t.id === "cfg-stage_names") cfgRebuildThresholds();
+  cfgUpdateCounters();
+  cfgUpdateDirty();
+});
+$("#config-form").addEventListener("change", () => { cfgUpdateCounters(); cfgUpdateDirty(); });
+$("#config-form").addEventListener("click", (ev) => {
+  const t = ev.target;
+  if (!t || !t.closest) return;
+  const head = t.closest(".cfg-card-head");
+  if (head) {
+    const card = head.closest(".cfg-card");
+    if (card) cfgApplyCollapse(card, !card.classList.contains("collapsed"));
+    return;
+  }
+  const clr = t.closest(".cfg-secret-clear");
+  if (clr) {
+    const key = clr.dataset.key;
+    const el = $("#cfg-" + key);
+    if (el) { el.value = ""; el.dataset.clear = "1"; }
+    const st = $("#cfg-" + key + "-state");
+    if (st) st.textContent = "保存后清除";
+    cfgUpdateDirty();
+    return;
+  }
+  const rst = t.closest("[data-reset-key]");
+  if (rst) cfgResetField(rst.getAttribute("data-reset-key"));
 });
 
 if (document.readyState === "loading") {

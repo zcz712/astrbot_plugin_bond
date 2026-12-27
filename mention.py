@@ -101,6 +101,27 @@ def _event_attr(event: Any, name: str) -> str:
     return str(getattr(event, name, "") or "")
 
 
+def extract_at_targets(event: Any, self_id: str | None = None) -> list[str]:
+    """提取消息链里的 @ 目标 QQ（按出现顺序去重；跳过 AtAll 与 bot 自身）。
+
+    供管理命令识别 <@某人>；不依赖 message_str 的文本占位格式。
+    """
+    me = _normalize_qq(
+        self_id if self_id is not None else _event_attr(event, "get_self_id")
+    )
+    out: list[str] = []
+    seen: set[str] = set()
+    for comp in event_messages(event):
+        if _component_name(comp) != "At":
+            continue
+        qq = _normalize_qq(getattr(comp, "qq", None))
+        if not qq or qq == me or qq in seen:
+            continue
+        seen.add(qq)
+        out.append(qq)
+    return out
+
+
 def extract_mention_targets(
     event: Any,
     *,

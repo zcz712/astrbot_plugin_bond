@@ -29,6 +29,7 @@ from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 from .admin import (
     extract_command_args,
+    parse_command_target,
     fmt_num,
     format_admin_view,
     format_self_view,
@@ -42,7 +43,12 @@ from .judgment import process_judgment
 from .lm_bridge import recall_old_memories, should_recall
 from .mention import build_mention_lines
 from .modes import ModePolicy, normalize_mode, policy_for
-from .mood import ensure_mood, peek_mood
+from .mood import apply_judgment_mood, ensure_mood, mood_snapshot, peek_mood
+from .panel_config import (
+    apply_updates as apply_config_updates,
+    build_config_view,
+    load_schema as load_config_schema,
+)
 from .passive import accumulate_passive
 from .reminder import FORMAT_REMINDER
 from .scope_gate import ScopeGate
@@ -51,8 +57,14 @@ from .stages import sync_thresholds
 from .store import Store
 from .tags import strip_chain_tail, strip_response_tag
 
+try:  # AstrBot 4.30+ 的插件 Web 请求上下文（测试/旧框架可能没有）
+    from astrbot.api.web import request as _web_request
+except Exception:  # pragma: no cover - 由环境决定
+    _web_request = None
+
 PLUGIN_NAME = "astrbot_plugin_bond"
 DEFAULT_CONFIG_PATH = "/AstrBot/data/config/astrbot_plugin_livingmemory_config.json"
+SCHEMA_PATH = Path(__file__).with_name("_conf_schema.json")
 
 # 当前活跃插件实例（供自定义过滤器回调；不延长生命周期）
 _ACTIVE_PLUGIN: "weakref.ReferenceType[BondPlugin] | None" = None
@@ -384,11 +396,12 @@ class BondPlugin(Star):
                     )
             except Exception as e:
                 logger.warning(f"[bond] 读取关系档案失败，按无档案注入动态行: {e}")
-        # A1 全局心情：仅在 active 请求前更新（单事务节流；失败不阻断动态行）
+        # A1 全局心情：仅在 active 请求前更新（双轴情绪 + 本轮消息关键词信号；失败不阻断动态行）
         mood = None
         if self.store is not None and settings.mode == "active" and settings.mood_enabled:
             try:
-                mood = ensure_mood(self.store, settings, now)
+                message_text = str(getattr(event, "message_str", "") or "")
+                mood = ensure_mood(self.store, settings, now, message_text=message_text)
             except Exception as e:
                 logger.warning(f"[bond] 全局心情更新失败，按无今日状态注入: {e}")
                 mood = None
@@ -453,7 +466,6 @@ class BondPlugin(Star):
             return None
         return {
             "label": str(mood.get("label") or ""),
-            "reason": str(mood.get("reason") or ""),
             "day_key": str(mood.get("day_key") or ""),
         }
 
@@ -511,7 +523,7 @@ class BondPlugin(Star):
 
     @filter.command("好感")
     async def cmd_bond_status(self, event: AstrMessageEvent):
-        """自查关系：阶段、好感/亲密数值、近事（仅范围门内会话）。"""
+        """自查关系：阶段、好感/亲密数值、态度、熟识（仅范围门内会话）。"""
         try:
             if getattr(event, "event_kind", "message") == "agent_wakeup":
                 return
@@ -525,11 +537,10 @@ class BondPlugin(Star):
                 return
             settings = self.settings
             user = self.store.get_user(uid)
-            events = self.store.list_events(uid, limit=3) if user else []
             # 只读展示今日状态：不写 meta['global_mood']
             mood = self._mood_view()
             yield event.plain_result(
-                format_self_view(user, events, settings, mood=mood)
+                format_self_view(user, settings, mood=mood)
             )
         except Exception as e:
             logger.warning(f"[bond] /好感 处理异常: {e}")
@@ -537,13 +548,12 @@ class BondPlugin(Star):
     def _set_value_reply(self, event: Any, field: str, command: str, label: str) -> str:
         if self.store is None:
             return "关系数据库暂不可用，请稍后再试。"
-        parts = extract_command_args(getattr(event, "message_str", "") or "", command)
-        usage = f"用法：/{command} <QQ号> <数值>"
-        if len(parts) < 2:
-            return usage
+        usage = f"用法：/{command} <@某人|QQ号> <数值>"
+        uid, value_token, err = parse_command_target(event, command, need_value=True)
+        if err or not uid or value_token is None:
+            return f"参数错误：{err or '参数不足'}\n{usage}"
         try:
-            uid = parse_user_id(parts[0])
-            value = parse_float(parts[1])
+            value = parse_float(value_token)
         except ValueError as e:
             return f"参数错误：{e}\n{usage}"
         try:
@@ -581,16 +591,10 @@ class BondPlugin(Star):
             if self.store is None:
                 yield event.plain_result("关系数据库暂不可用，请稍后再试。")
                 return
-            parts = extract_command_args(
-                getattr(event, "message_str", "") or "", "重置关系"
-            )
-            if not parts:
-                yield event.plain_result("用法：/重置关系 <QQ号>")
-                return
-            try:
-                uid = parse_user_id(parts[0])
-            except ValueError as e:
-                yield event.plain_result(f"参数错误：{e}\n用法：/重置关系 <QQ号>")
+            usage = "用法：/重置关系 <@某人|QQ号>"
+            uid, _, err = parse_command_target(event, "重置关系", need_value=False)
+            if err or not uid:
+                yield event.plain_result(f"参数错误：{err or '缺少目标'}\n{usage}")
                 return
             ok = self.store.delete_user(uid)
             if ok:
@@ -610,16 +614,10 @@ class BondPlugin(Star):
             if self.store is None:
                 yield event.plain_result("关系数据库暂不可用，请稍后再试。")
                 return
-            parts = extract_command_args(
-                getattr(event, "message_str", "") or "", "查看关系"
-            )
-            if not parts:
-                yield event.plain_result("用法：/查看关系 <QQ号>")
-                return
-            try:
-                uid = parse_user_id(parts[0])
-            except ValueError as e:
-                yield event.plain_result(f"参数错误：{e}\n用法：/查看关系 <QQ号>")
+            usage = "用法：/查看关系 <@某人|QQ号>"
+            uid, _, err = parse_command_target(event, "查看关系", need_value=False)
+            if err or not uid:
+                yield event.plain_result(f"参数错误：{err or '缺少目标'}\n{usage}")
                 return
             user = self.store.get_user(uid)
             events = self.store.list_events(uid, limit=10) if user else []
@@ -706,6 +704,10 @@ class BondPlugin(Star):
             (f"{prefix}/backups/<limit>", self.api_backups, ["GET"], "备份快照列表"),
             (f"{prefix}/backup_create/<path:payload>", self.api_backup_create, ["POST"], "创建备份快照"),
             (f"{prefix}/backup_restore/<path:payload>", self.api_backup_restore, ["POST"], "恢复备份快照"),
+            (f"{prefix}/config", self.api_config_get, ["GET"], "读取插件配置（敏感项脱敏）"),
+            (f"{prefix}/config_save", self.api_config_save, ["POST"], "保存插件配置（JSON body，即时生效）"),
+            (f"{prefix}/config_save/<path:payload>", self.api_config_save, ["POST"], "保存插件配置（Base64 载荷兼容）"),
+            (f"{prefix}/mood", self.api_mood, ["GET"], "全局心情只读快照"),
         ]
         for route, handler, methods, desc in routes:
             self.context.register_web_api(route, handler, methods, desc)
@@ -741,6 +743,7 @@ class BondPlugin(Star):
                 {
                     "users": self.store.list_users_filtered(limit=int(limit)),
                     "mood": self._mood_public(self._mood_view()),
+                    "stage_order": list(self.settings.stage_names),
                 }
             )
         except Exception as e:
@@ -896,6 +899,69 @@ class BondPlugin(Star):
         except Exception as e:
             return self._err(str(e))
 
+    # ==================== 面板：插件配置 / 全局心情（只读） ====================
+
+    @staticmethod
+    def _config_schema() -> dict[str, Any]:
+        return load_config_schema(SCHEMA_PATH)
+
+    async def _post_json_body(self, payload: str = "") -> dict[str, Any]:
+        """读取 POST JSON body；无请求上下文或空 body 时回退到路径段 Base64 载荷。"""
+        if _web_request is not None:
+            try:
+                method = str(getattr(_web_request, "method", "") or "").upper()
+                if method == "POST":
+                    body = await _web_request.json(None)
+                    if isinstance(body, dict) and body:
+                        return body
+            except Exception:
+                pass
+        raw = str(payload or "").strip()
+        if raw:
+            return self._decode_payload(raw)
+        return {}
+
+    async def api_config_get(self, **kwargs: Any) -> dict[str, Any]:
+        """读取全部配置项：schema 分组 + 当前值（livingmemory_recall_grant 只给是否已设置）。"""
+        try:
+            return self._ok(build_config_view(self._config_schema(), self.config))
+        except Exception as e:
+            return self._err(str(e))
+
+    async def api_config_save(self, payload: str = "", **kwargs: Any) -> dict[str, Any]:
+        """校验并保存配置（即时生效）；支持 JSON body 或 Base64 路径载荷。"""
+        try:
+            data = await self._post_json_body(payload)
+            if not isinstance(data, dict) or not data:
+                return self._err("缺少请求数据（需要含 updates / reset 的 JSON）")
+            updates = data.get("updates") if isinstance(data.get("updates"), dict) else {}
+            reset = data.get("reset") if isinstance(data.get("reset"), list) else None
+            res = apply_config_updates(
+                self.config, self._config_schema(), updates=updates, reset_keys=reset
+            )
+            if not res.get("ok"):
+                errors = res.get("errors") or {}
+                msg = "；".join(
+                    str(v) if k == "updates" else f"{k}：{v}" for k, v in errors.items()
+                )
+                return self._err(msg or "配置校验失败")
+            return self._ok(
+                {
+                    "saved": res.get("saved", []),
+                    "warnings": res.get("warnings", []),
+                    "applied": True,
+                }
+            )
+        except Exception as e:
+            return self._err(str(e))
+
+    async def api_mood(self, **kwargs: Any) -> dict[str, Any]:
+        """全局心情只读快照（不写库、不返回任何消息文本）。"""
+        try:
+            return self._ok(mood_snapshot(self.store, self.settings))
+        except Exception as e:
+            return self._err(str(e))
+
     # ==================== 钩子：请求（固定说明 + 动态行） ====================
 
     @filter.on_llm_request(priority=-10)
@@ -980,7 +1046,8 @@ class BondPlugin(Star):
             sender = str(event.get_sender_id() or "")
             if not sender:
                 return
-            process_judgment(
+            ts = int(time.time())
+            res = process_judgment(
                 self.store,
                 sender,
                 umo=str(getattr(event, "unified_msg_origin", "") or ""),
@@ -988,8 +1055,21 @@ class BondPlugin(Star):
                 mode=settings.mode,
                 parsed=parsed,
                 settings=settings,
-                now=int(time.time()),
+                now=ts,
             )
+            # A1 全局心情：active 判定结果轻度联动（observe/off 不写）
+            if settings.mode == "active" and settings.mood_enabled and isinstance(res, dict):
+                try:
+                    apply_judgment_mood(
+                        self.store,
+                        settings,
+                        now=ts,
+                        fav_applied=float(res.get("fav_applied") or 0),
+                        int_applied=float(res.get("int_applied") or 0),
+                        fav_raw=float(res.get("fav_raw") or 0),
+                    )
+                except Exception as e:
+                    logger.warning(f"[bond] 全局心情判定联动失败，已跳过: {e}")
         except Exception as e:
             logger.error(f"[bond] on_llm_response 处理异常: {e}")
 

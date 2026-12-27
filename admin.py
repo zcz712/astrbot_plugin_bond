@@ -9,7 +9,8 @@ import time
 from datetime import datetime
 from typing import Any
 
-from .dynamic import format_event
+from .dynamic import anchor_phrase, format_event
+from .mention import extract_at_targets
 from .mood import describe_mood
 from .settings import BondSettings
 from .stages import advance_stage
@@ -217,28 +218,22 @@ def update_user_profile(
 
 def format_self_view(
     user: dict[str, Any] | None,
-    events: list[dict[str, Any]],
     settings: BondSettings,
-    now: int | float | None = None,
     *,
     mood: dict[str, Any] | None = None,
 ) -> str:
-    """`/好感` 自查文本：阶段、好感/亲密数值、近事、关系定位（有则显示）、今日状态。"""
-    ts_now = int(time.time() if now is None else now)
+    """`/好感` 自查文本：阶段（纯阶段名）、好感/亲密数值、态度、熟识、关系定位（有则显示）、今日状态。"""
     data = user or {}
     fav = float(data.get("fav") or 0)
     intim = float(data.get("intim") or 0)
+    stage = str(data.get("stage_shown") or settings.base_stage)
     lines = [
         "洛天依这边对你的印象：",
-        f"阶段：{stage_label(user, settings)}",
+        f"阶段：{stage}",
         f"好感：{fmt_num(fav)} / 100　亲密：{fmt_num(intim)} / 100",
+        f"态度：{anchor_phrase(fav, settings.attitude_anchors)}",
+        f"熟识：{anchor_phrase(intim, settings.familiarity_anchors)}",
     ]
-    recent = list(events or [])[:3]
-    if recent:
-        rendered = "｜".join(format_event(e, ts_now) for e in recent)
-        lines.append(f"近事：{rendered}")
-    else:
-        lines.append("近事：暂无")
     relation = str(data.get("relation_label") or "").strip()
     if relation:
         lines.append(f"定位：{relation}")
@@ -350,3 +345,62 @@ def extract_command_args(message_str: str, command: str) -> list[str]:
         if head == command:
             parts = parts[1:]
     return parts
+
+
+def _last_number_token(parts: list[str]) -> str | None:
+    """取参数里最后一个可解析为数字的 token（@ 场景下定位数值，容忍占位符 token）。"""
+    for tok in reversed(parts):
+        try:
+            parse_float(tok)
+        except ValueError:
+            continue
+        return tok
+    return None
+
+
+def parse_command_target(
+    event: Any,
+    command: str,
+    *,
+    need_value: bool = False,
+) -> tuple[str | None, str | None, str | None]:
+    """解析命令目标（@ 优先，兼容 QQ 号）与可选数值。
+
+    返回 ``(uid, value_token, error)``；成功时 error 为 None。
+    - 消息链中有 @（非 bot 自身）：目标取该 @ 的 QQ；一次只允许 @ 一人；
+      need_value=True 时，从命令参数中取最后一个可解析为数字的 token 作为数值；
+    - 消息链中没有有效 @：沿用旧逻辑（命令后的第一个 token 为 QQ 号）。
+    """
+    parts = extract_command_args(getattr(event, "message_str", "") or "", command)
+    ats = extract_at_targets(event)
+    if len(ats) > 1:
+        return None, None, "一次只能 @ 一位用户"
+    if len(ats) == 1:
+        uid = ats[0]
+        if not need_value:
+            return uid, None, None
+        tok = _last_number_token(parts)
+        if tok is None:
+            return None, None, "缺少数值"
+        try:
+            parse_float(tok)
+        except ValueError as e:
+            return None, None, str(e)
+        return uid, tok, None
+    # 无 @：原有 QQ 号路径
+    if need_value:
+        if len(parts) < 2:
+            return None, None, "缺少目标或数值"
+        try:
+            uid = parse_user_id(parts[0])
+            parse_float(parts[1])
+        except ValueError as e:
+            return None, None, str(e)
+        return uid, parts[1], None
+    if not parts:
+        return None, None, "缺少目标"
+    try:
+        uid = parse_user_id(parts[0])
+    except ValueError as e:
+        return None, None, str(e)
+    return uid, None, None
