@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .residual import residual_injection_line
 from .settings import BondSettings
 
 DAY_SECONDS = 86400
@@ -214,6 +215,16 @@ def _fit_budget(lines: list[str], budget: int) -> str:
             break
         lines.pop(idx)
 
+    # 再丢掉短期余温行（临时情绪色彩，优先级低于近事事实）
+    while estimate_tokens(joined()) > budget:
+        idx = next(
+            (i for i in range(len(lines) - 1, -1, -1) if lines[i].startswith("【余温】")),
+            None,
+        )
+        if idx is None:
+            break
+        lines.pop(idx)
+
     # 再依次丢弃最不优先的近事（列表尾部）
     while estimate_tokens(joined()) > budget:
         found = False
@@ -245,8 +256,9 @@ def build_dynamic_line(
     is_group: bool,
     mood: dict[str, Any] | None = None,
     mentions: list[str] | None = None,
+    residual: dict[str, Any] | None = None,
 ) -> str:
-    """构造【关系】动态行（不落盘）；mood 前置【今日】，mentions 仅群聊末尾追加【同场】。"""
+    """构造【关系】动态行（不落盘）；mood 前置【今日】，residual 加【余温】，mentions 仅群聊末尾追加【同场】。"""
     data = user or {}
     stage = str(data.get("stage_shown") or settings.base_stage)
     fav = float(data.get("fav") or 0)
@@ -265,6 +277,9 @@ def build_dynamic_line(
     mood_label = str(mood_data.get("label") or "").strip()
     if mood_label:
         lines.insert(0, f"【今日】{mood_label}")
+    residual_line = residual_injection_line(residual)
+    if residual_line:
+        lines.append(residual_line)
     impression = str(data.get("impression") or "").strip()
     if impression:
         lines.append(f"印象：{impression}")

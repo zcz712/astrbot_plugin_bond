@@ -176,6 +176,20 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
     </div>
     <div class="detail" id="adj-detail">输入 QQ 号并点击「读取档案」查看完整档案；或直接在用户列表点「调整」。</div>
   </div>
+  <div class="panel" id="preview-panel">
+    <h2>本轮注入预览（只读）</h2>
+    <div class="form">
+      <div class="field"><label for="preview-uid">QQ 号</label><input id="preview-uid" placeholder="默认取上方已读取档案的 QQ 号"></div>
+      <div class="field"><label for="preview-scope">场合</label><select id="preview-scope"><option value="group">群聊</option><option value="private">私聊</option></select></div>
+      <div class="field"><label for="preview-mentions">同场 @ 目标（可选）</label><input id="preview-mentions" placeholder="QQ:昵称，多个用逗号分隔（仅群聊生效）"></div>
+      <div class="field wide"><label for="preview-msg">模拟本轮消息（可选，仅作记录展示）</label><input id="preview-msg" placeholder="例如：晚上好"></div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" id="preview-run">生成预览</button>
+      <span class="muted small">只读：不写库、不调用模型；今日状态为当前已存/当日基线</span>
+    </div>
+    <div class="detail" id="preview-out">点击「生成预览」查看本轮将注入的固定说明、动态行与格式提醒。</div>
+  </div>
   <div class="panel" id="detail-events-panel" hidden>
     <div class="toolbar">
       <h2 style="margin:0">事件时间线</h2>
@@ -546,6 +560,9 @@ function renderUserDetail(d) {
   lines.push("态度：" + (String(d.attitude || "").trim() || "—") + "　熟识：" + (String(d.familiarity || "").trim() || "—"));
   lines.push("印象：" + (String(u.impression || "").trim() || "（尚无）"));
   lines.push("定位：" + (String(u.relation_label || "").trim() || "（尚无）"));
+  if (d.residual && d.residual.phrase) {
+    lines.push("此刻：" + d.residual.phrase + (d.residual.remaining_minutes ? "（" + residualRemainText(d.residual.remaining_minutes) + "）" : ""));
+  }
   lines.push("最近出现：" + fmtTime(u.last_seen_at) + "　最近判定：" + fmtTime(u.last_judged_at) + "　首次建档：" + fmtTime(u.first_seen_at));
   if (u.below_since != null) lines.push("降级计时起点：" + fmtTime(u.below_since));
   lines.push("今日已用：好感↑" + fmtNum(u.fav_up_today) + " 好感↓" + fmtNum(u.fav_down_today) + " 亲密" + fmtNum(u.intim_today) + " 亲密↓" + fmtNum(u.intim_down_today) + " 在场" + fmtNum(u.passive_today));
@@ -648,6 +665,8 @@ async function loadUser(uid) {
     const d = await api("user/" + encodeURIComponent(id));
     STATE.selectedUid = id;
     $("#adj-uid").value = id;
+    const pv = $("#preview-uid");
+    if (pv) pv.value = id;
     if (d.user) {
       $("#adj-fav").value = fmtNum(d.user.fav);
       $("#adj-intim").value = fmtNum(d.user.intim);
@@ -710,6 +729,73 @@ async function resetRelation() {
     await loadUsers();
     STATE.loaded.stats = false;
   } catch (e) { showErr("重置失败：" + (e && e.message ? e.message : e)); }
+}
+
+// ==================== 本轮注入预览（只读） ====================
+function residualRemainText(min) {
+  let m = Math.round(Number(min) || 0);
+  if (m <= 0) return "";
+  if (m < 60) return "约剩 " + m + " 分钟";
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return "约剩 " + h + " 小时" + (r ? " " + r + " 分钟" : "");
+}
+function previewMentionsParse(text) {
+  const out = [];
+  const parts = String(text || "").split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+  for (const part of parts) {
+    const m = part.match(/^(\d+)\s*[:：]\s*(.+)$/);
+    if (!m) return { error: "同场目标格式应为 QQ:昵称（多个用逗号分隔）", items: [] };
+    out.push({ qq: m[1], nickname: m[2].trim() });
+  }
+  return { error: "", items: out.slice(0, 10) };
+}
+function renderPreview(d) {
+  const box = $("#preview-out");
+  if (!box) return;
+  if (!d || typeof d !== "object") { box.textContent = "无预览数据。"; return; }
+  const t = d.tokens || {};
+  const lines = [];
+  lines.push("模式：" + String(d.mode || "—") + "　场合：" + (d.scope === "private" ? "私聊" : "群聊") + "　用户：" + String(d.user_id || "—") + (d.exists === false ? "（尚无档案，按初始值预览）" : ""));
+  lines.push("注入策略：固定说明 " + (d.inject_fixed ? "会注入" : "不注入") + "　动态行 " + (d.inject_dynamic ? "会注入" : "不注入"));
+  lines.push("预计 token：固定 " + Number(t.fixed || 0) + " + 动态 " + Number(t.dynamic || 0) + " + 提醒 " + Number(t.reminder || 0) + " = " + Number(t.total || 0) + "（动态行预算 " + Number(d.tail_budget || 0) + "）");
+  if (d.inject_fixed && d.fixed_protocol) {
+    lines.push("", "== 固定说明（追加到 system_prompt 尾部） ==", String(d.fixed_protocol));
+  }
+  if (d.inject_dynamic) {
+    lines.push("", "== 本轮动态行（临时 user part） ==", String(d.dynamic || "（无）"));
+  }
+  if (d.inject_fixed && d.reminder) {
+    lines.push("", "== 格式提醒（末尾临时 part） ==", String(d.reminder));
+  }
+  if (Array.isArray(d.notes) && d.notes.length) {
+    lines.push("", "== 提示 ==");
+    d.notes.forEach((n) => lines.push("· " + String(n)));
+  }
+  box.textContent = lines.join("\n");
+}
+async function runPreview() {
+  clearErr();
+  const uid = String($("#preview-uid").value || $("#adj-uid").value || "").trim();
+  if (!uid) { showErr("请输入 QQ 号"); return; }
+  const men = previewMentionsParse($("#preview-mentions").value);
+  if (men.error) { showErr(men.error); return; }
+  const payload = {
+    user_id: uid,
+    message: String($("#preview-msg").value || ""),
+    scope: $("#preview-scope").value || "group",
+    mentions: men.items,
+  };
+  const box = $("#preview-out");
+  if (box) box.textContent = "生成中…";
+  try {
+    const d = await api("preview", "POST", payload);
+    renderPreview(d);
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    if (box) box.textContent = "预览失败：" + msg;
+    showErr("预览失败：" + msg);
+  }
 }
 
 // ==================== 事件流 ====================
@@ -1371,6 +1457,7 @@ $("#adj-load").addEventListener("click", () => loadUser($("#adj-uid").value));
 $("#adj-save").addEventListener("click", saveAdjust);
 $("#adj-profile-save").addEventListener("click", saveProfile);
 $("#adj-reset").addEventListener("click", resetRelation);
+$("#preview-run").addEventListener("click", runPreview);
 $("#event-order").addEventListener("change", renderDetailEvents);
 $("#detail-events").addEventListener("click", (ev) => {
   const btn = ev.target.closest ? ev.target.closest(".del-ev-btn") : null;

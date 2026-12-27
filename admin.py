@@ -12,6 +12,7 @@ from typing import Any
 from .dynamic import anchor_phrase, format_event
 from .mention import extract_at_targets
 from .mood import describe_mood
+from .residual import residual_remaining_text, residual_view
 from .settings import BondSettings
 from .stages import advance_stage
 
@@ -221,8 +222,9 @@ def format_self_view(
     settings: BondSettings,
     *,
     mood: dict[str, Any] | None = None,
+    now: int | float | None = None,
 ) -> str:
-    """`/好感` 自查文本：阶段（纯阶段名）、好感/亲密数值、态度、熟识、关系定位（有则显示）、今日状态。"""
+    """`/好感` 自查文本：阶段（纯阶段名）、好感/亲密数值、态度、熟识、关系定位（有则显示）、今日状态、此刻余温。"""
     data = user or {}
     fav = float(data.get("fav") or 0)
     intim = float(data.get("intim") or 0)
@@ -240,6 +242,11 @@ def format_self_view(
     mood_text = describe_mood(mood)
     if mood_text:
         lines.append(f"今日状态：{mood_text}")
+    residual = residual_view(data, int(time.time() if now is None else now))
+    if residual:
+        lines.append(
+            f"此刻：{residual['phrase']}（{residual_remaining_text(residual['remaining_minutes'])}）"
+        )
     return "\n".join(lines)
 
 
@@ -283,6 +290,11 @@ def format_admin_view(
     mood_text = describe_mood(mood)
     if mood_text:
         lines.append(f"今日状态：{mood_text}")
+    residual = residual_view(user, ts_now)
+    if residual:
+        lines.append(
+            f"此刻余温：{residual['phrase']}（{residual_remaining_text(residual['remaining_minutes'])}）"
+        )
     if events:
         lines.append("── 近事（最近 {0} 条）──".format(min(10, len(events))))
         for e in events[:10]:

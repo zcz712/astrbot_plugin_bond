@@ -50,7 +50,9 @@ CREATE TABLE IF NOT EXISTS users (
     streak_len INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0,
     relation_label TEXT NOT NULL DEFAULT '',
-    intim_down_today REAL NOT NULL DEFAULT 0
+    intim_down_today REAL NOT NULL DEFAULT 0,
+    residual_level INTEGER NOT NULL DEFAULT 0,
+    residual_until INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -242,18 +244,27 @@ class Store:
             return set()
 
     def _ensure_daily_columns_locked(self) -> None:
-        """v2 增量列补齐（幂等）：J1 观察字段 identity_hits / identity_checks。"""
+        """v2 增量列补齐（幂等）：J1 观察字段与短期余温字段。"""
         cols = self._columns_locked(self._con, "daily_stats")
-        if not cols:
-            return
-        if "identity_hits" not in cols:
-            self._con.execute(
-                "ALTER TABLE daily_stats ADD COLUMN identity_hits INTEGER NOT NULL DEFAULT 0"
-            )
-        if "identity_checks" not in cols:
-            self._con.execute(
-                "ALTER TABLE daily_stats ADD COLUMN identity_checks INTEGER NOT NULL DEFAULT 0"
-            )
+        if cols:
+            if "identity_hits" not in cols:
+                self._con.execute(
+                    "ALTER TABLE daily_stats ADD COLUMN identity_hits INTEGER NOT NULL DEFAULT 0"
+                )
+            if "identity_checks" not in cols:
+                self._con.execute(
+                    "ALTER TABLE daily_stats ADD COLUMN identity_checks INTEGER NOT NULL DEFAULT 0"
+                )
+        user_cols = self._columns_locked(self._con, "users")
+        if user_cols:
+            if "residual_level" not in user_cols:
+                self._con.execute(
+                    "ALTER TABLE users ADD COLUMN residual_level INTEGER NOT NULL DEFAULT 0"
+                )
+            if "residual_until" not in user_cols:
+                self._con.execute(
+                    "ALTER TABLE users ADD COLUMN residual_until INTEGER NOT NULL DEFAULT 0"
+                )
 
     def _migrate_v1_to_v2_locked(self) -> None:
         """v1 -> v2：先做 pre-v2 快照；备份/迁移失败保持 v1 结构不变。"""
@@ -905,6 +916,20 @@ class Store:
                     (limit,),
                 ).fetchall()
         return [dict(r) for r in rows]
+
+    def set_residual(
+        self, user_id: str, level: int, until: int, *, now: int | float | None = None
+    ) -> None:
+        """写入短期情绪余温（level -3..+2；until 到期 unix 秒）；不新建档案。"""
+        uid = _require_user_id(user_id)
+        ts = int(time.time() if now is None else now)
+        with self._lock:
+            self._con.execute(
+                "UPDATE users SET residual_level = ?, residual_until = ?, updated_at = ? "
+                "WHERE user_id = ?",
+                (int(level), int(until), ts, uid),
+            )
+            self._commit_locked()
 
     def record_daily_stat(
         self,

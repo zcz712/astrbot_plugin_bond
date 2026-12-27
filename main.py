@@ -38,11 +38,16 @@ from .admin import (
     set_user_values,
     update_user_profile,
 )
-from .dynamic import anchor_phrase, build_dynamic_line
+from .dynamic import anchor_phrase, build_dynamic_line, estimate_tokens
 from .identity import request_has_identity_assertion
 from .judgment import process_judgment
 from .lm_bridge import recall_old_memories, should_recall
-from .mention import build_mention_lines
+from .mention import (
+    MentionTarget,
+    build_mention_lines,
+    format_mention_lines,
+    select_mention_entries,
+)
 from .modes import ModePolicy, normalize_mode, policy_for
 from .mood import apply_judgment_mood, ensure_mood, mood_snapshot, peek_mood
 from .panel_config import (
@@ -52,6 +57,7 @@ from .panel_config import (
 )
 from .passive import accumulate_passive
 from .reminder import FORMAT_REMINDER
+from .residual import apply_judgment_residual, residual_view
 from .scope_gate import ScopeGate
 from .settings import BondSettings
 from .stages import sync_thresholds
@@ -427,6 +433,8 @@ class BondPlugin(Star):
             except Exception as e:
                 logger.warning(f"[bond] 同场信息提取失败，已跳过同场行: {e}")
                 mention_lines = []
+        # 短期情绪余温：只读展示（写入发生在 active 判定后的 on_llm_response）
+        residual = residual_view(user, now)
         text = build_dynamic_line(
             user,
             events,
@@ -435,6 +443,7 @@ class BondPlugin(Star):
             is_group=is_group,
             mood=mood,
             mentions=mention_lines,
+            residual=residual,
         )
         return {
             "sender": sender,
@@ -442,6 +451,7 @@ class BondPlugin(Star):
             "events": events,
             "is_group": is_group,
             "now": now,
+            "residual": residual,
             "text": text,
         }
 
@@ -709,6 +719,8 @@ class BondPlugin(Star):
             (f"{prefix}/config_save", self.api_config_save, ["POST"], "保存插件配置（JSON body，即时生效）"),
             (f"{prefix}/config_save/<path:payload>", self.api_config_save, ["POST"], "保存插件配置（Base64 载荷兼容）"),
             (f"{prefix}/mood", self.api_mood, ["GET"], "全局心情只读快照"),
+            (f"{prefix}/preview", self.api_preview, ["POST"], "本轮注入预览（只读，JSON body）"),
+            (f"{prefix}/preview/<path:payload>", self.api_preview, ["POST"], "本轮注入预览（Base64 载荷兼容）"),
         ]
         for route, handler, methods, desc in routes:
             self.context.register_web_api(route, handler, methods, desc)
@@ -772,6 +784,7 @@ class BondPlugin(Star):
                     "stage_log": self.store.list_stage_log(uid, limit=30),
                     "judgments": self.store.list_judgments(uid, limit=30),
                     "decays": self.store.list_decay_log(uid, limit=30),
+                    "residual": residual_view(user, int(time.time())),
                 }
             )
         except Exception as e:
@@ -963,6 +976,101 @@ class BondPlugin(Star):
         except Exception as e:
             return self._err(str(e))
 
+    async def api_preview(self, payload: str = "", **kwargs: Any) -> dict[str, Any]:
+        """本轮注入预览（只读）：固定说明 + 本轮动态行 + 格式提醒；不写库、不调用模型。"""
+        try:
+            if self.store is None:
+                return self._err("存储未初始化")
+            data = await self._post_json_body(payload)
+            if not isinstance(data, dict) or not data:
+                return self._err("缺少请求数据（需要含 user_id 的 JSON）")
+            uid = parse_user_id(str(data.get("user_id") or ""))
+            message = str(data.get("message") or "")[:500]
+            scope = str(data.get("scope") or "group").strip().lower()
+            is_group = scope != "private"
+            settings = self.settings
+            now = int(time.time())
+            policy = policy_for(settings.mode)
+            user = self.store.get_user(uid)
+            events = (
+                self.store.list_events(uid, limit=max(60, int(settings.events_keep)))
+                if user is not None
+                else []
+            )
+            # 只读今日状态（peek 不写库；非 active 或心情关闭时为 None）
+            mood = peek_mood(self.store, settings, now) if settings.mood_enabled else None
+            residual = residual_view(user, now)
+            mention_lines: list[str] = []
+            mentions_raw = data.get("mentions")
+            if (
+                is_group
+                and settings.mention_context_enabled
+                and isinstance(mentions_raw, list)
+            ):
+                targets: list[MentionTarget] = []
+                for item in mentions_raw[:10]:
+                    if not isinstance(item, dict):
+                        continue
+                    qq = str(item.get("qq") or "").strip()
+                    nick = str(item.get("nickname") or "").strip()
+                    if qq.isdigit() and nick:
+                        targets.append(MentionTarget(qq=qq, nickname=nick, source="at"))
+                entries = select_mention_entries(targets, self.store.get_user, settings)
+                mention_lines = format_mention_lines(entries, settings)
+            dynamic = ""
+            if policy.inject_dynamic:
+                dynamic = build_dynamic_line(
+                    user,
+                    events,
+                    settings,
+                    now,
+                    is_group=is_group,
+                    mood=mood,
+                    mentions=mention_lines,
+                    residual=residual,
+                )
+            fixed = settings.fixed_protocol if policy.inject_fixed else ""
+            reminder = FORMAT_REMINDER if policy.inject_fixed else ""
+            fixed_tokens = estimate_tokens(fixed) if fixed else 0
+            dynamic_tokens = estimate_tokens(dynamic) if dynamic else 0
+            reminder_tokens = estimate_tokens(reminder) if reminder else 0
+            notes: list[str] = []
+            if user is None:
+                notes.append("该用户尚无档案：按初始阶段/默认数值预览（实际对话中首次判定才会建档）")
+            if policy.inject_dynamic:
+                notes.append("今日状态按当前已存/当日基线显示，不模拟本轮消息关键词对全局心情的更新")
+                if settings.livingmemory_recall_enabled and is_group:
+                    notes.append("【旧忆】需在群聊印象更新轮由 livingmemory 服务实时返回，预览不调用该服务")
+            if not policy.inject_fixed and not policy.inject_dynamic:
+                notes.append("当前 mode=off：本轮不注入固定说明与动态行")
+            notes.append("预览只读：不写库、不调用模型、不改动任何状态")
+            return self._ok(
+                {
+                    "user_id": uid,
+                    "exists": user is not None,
+                    "mode": normalize_mode(settings.mode),
+                    "scope": "group" if is_group else "private",
+                    "message": message,
+                    "inject_fixed": bool(policy.inject_fixed),
+                    "inject_dynamic": bool(policy.inject_dynamic),
+                    "fixed_protocol": fixed,
+                    "reminder": reminder,
+                    "dynamic": dynamic,
+                    "mood": self._mood_public(mood),
+                    "residual": residual,
+                    "tokens": {
+                        "fixed": fixed_tokens,
+                        "dynamic": dynamic_tokens,
+                        "reminder": reminder_tokens,
+                        "total": fixed_tokens + dynamic_tokens + reminder_tokens,
+                    },
+                    "tail_budget": int(settings.tail_budget),
+                    "notes": notes,
+                }
+            )
+        except Exception as e:
+            return self._err(str(e))
+
     # ==================== 钩子：请求（固定说明 + 动态行） ====================
 
     @filter.on_llm_request(priority=-10)
@@ -1080,6 +1188,19 @@ class BondPlugin(Star):
                     )
                 except Exception as e:
                     logger.warning(f"[bond] 全局心情判定联动失败，已跳过: {e}")
+            # 短期情绪余温：active 判定结果更新（不快 / 和好暖意；不拒回、不改全局心情）
+            if settings.mode == "active" and isinstance(res, dict):
+                try:
+                    apply_judgment_residual(
+                        self.store,
+                        settings,
+                        user_id=sender,
+                        now=ts,
+                        fav_applied=float(res.get("fav_applied") or 0),
+                        fav_raw=float(res.get("fav_raw") or 0),
+                    )
+                except Exception as e:
+                    logger.warning(f"[bond] 短期情绪余温更新失败，已跳过: {e}")
         except Exception as e:
             logger.error(f"[bond] on_llm_response 处理异常: {e}")
 
