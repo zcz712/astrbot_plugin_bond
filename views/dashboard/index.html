@@ -753,7 +753,6 @@ function renderStats(d) {
     card("好感非零占比", pct(t.nonzero_rate), "生效非零 " + pct(t.applied_nonzero_rate)),
     card("日预算触顶", String(t.budget_hits == null ? 0 : t.budget_hits), "超预算截断的轮次"),
     card("在场累积", fmtNum(t.passive_intim), "消息 " + (t.passive_msgs || 0) + " 条"),
-    card("身份断言命中（J1）", String(t.identity_hits == null ? 0 : t.identity_hits) + " 次", "扫描 " + (t.identity_checks || 0) + " 次请求 · 命中率 " + pct(t.identity_rate)),
     card("档案数", String(t.users == null ? 0 : t.users), "事件 " + (t.events || 0) + " 条"),
   ];
   $("#stats-cards").innerHTML = cards.join("");
