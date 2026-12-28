@@ -1013,6 +1013,22 @@ function moodBarRow(key, curV, baseV, isNeg, displayName) {
     + "<span class=\"bar-delta muted\">" + esc(dText) + "</span>"
     + "</div>";
 }
+const MOOD_SCENE_NAMES = {
+  good_recording: "录歌顺利", inspiration: "灵感来了", new_outfit: "换上新衣服",
+  xiaolongbao: "小笼包", outing_with_ling: "和阿绫出门", praised: "被夸奖",
+  sunny_window: "晴天的窗边", sing_along: "一起唱歌", homemade_snack: "自制点心",
+  ordinary: "平常一天", lazy_afternoon: "慵懒午后", quiet_rain: "安静的雨",
+  rainy_evening: "雨夜", creative_block: "创作卡壳", late_sleep: "熬夜",
+  overpractice: "练过头",
+  tianyi_birthday: "洛天依生日", new_years_eve: "除夕", spring_festival: "春节",
+  lantern_festival: "元宵", dragon_boat: "端午", qixi: "七夕",
+  mid_autumn: "中秋", double_ninth: "重阳", new_year: "元旦",
+  national_day: "国庆", christmas: "圣诞",
+};
+function moodSceneName(key) {
+  const k = String(key || "");
+  return MOOD_SCENE_NAMES[k] || k || "—";
+}
 function renderMoodPage(d) {
   const cur = (d && d.current) || null;
   const base = (d && d.baseline) || {};
@@ -1028,7 +1044,7 @@ function renderMoodPage(d) {
   const cards = [];
   cards.push(card("今日状态", cur ? cur.label : "—", cur ? ("日期 " + (cur.day_key || "—") + " · 状态更新 " + fmtTime(cur.updated_at)) : "尚未生成（active 后首条对话写入）"));
   cards.push(card("精力", cur ? (fmtNum(cur.energy) + " / 100") : "—", "当日基线 " + fmtNum(base.energy) + (base.night_penalty_applied ? ("（夜间已 −" + fmtNum(d.night_penalty) + "）") : "")));
-  cards.push(card("今日场景", base.scenario_key || "—", "场景精力 " + fmtNum(base.scenario_energy) + (base.night_penalty_applied ? " · 夜间" : "")));
+  cards.push(card("今日场景", moodSceneName(base.scenario_key), "场景精力 " + fmtNum(base.scenario_energy) + (base.night_penalty_applied ? " · 夜间" : "")));
   let topDim = "";
   let topVal = -1;
   if (cur && cur.emotions) {

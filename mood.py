@@ -93,6 +93,86 @@ SCENARIOS: tuple[MoodScenario, ...] = (
 )
 SCENARIO_BY_KEY = {item.key: item for item in SCENARIOS}
 
+# ==================== 日历层：季节修饰 + 节日覆盖（v2.1.9） ====================
+
+@dataclass(frozen=True)
+class CalendarProfile:
+    """某心情日期的日历画像：季节 + 生效节日（空串=无节日）。"""
+
+    season: str
+    festival: str = ""
+    override: MoodScenario | None = None
+
+
+SEASON_BY_MONTH: dict[int, str] = {
+    1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
+    6: "summer", 7: "summer", 8: "summer", 9: "autumn", 10: "autumn",
+    11: "autumn", 12: "winter",
+}
+
+# 季节修饰：(精力增量, 情绪增量)；叠加在日常场景基线上（节日覆盖时不叠加）
+SEASON_MODIFIERS: dict[str, tuple[float, dict[str, int]]] = {
+    "spring": (6.0, {"joy": 6, "anticipation": 4}),
+    "summer": (2.0, {"joy": 4, "anticipation": 2}),
+    "autumn": (-2.0, {"trust": 4, "joy": 2}),
+    "winter": (-6.0, {"trust": 4, "joy": 2}),
+}
+
+FESTIVAL_PRIORITY: dict[str, int] = {
+    "tianyi_birthday": 100,
+    "new_years_eve": 50,
+    "spring_festival": 50,
+    "lantern_festival": 50,
+    "dragon_boat": 50,
+    "qixi": 50,
+    "mid_autumn": 50,
+    "double_ninth": 50,
+    "new_year": 20,
+    "national_day": 20,
+    "christmas": 20,
+}
+
+FESTIVAL_SCENARIOS: dict[str, MoodScenario] = {
+    "tianyi_birthday": MoodScenario("tianyi_birthday", 90.0, {"joy": 56, "trust": 32, "anticipation": 42, "surprise": 8}),
+    "new_years_eve": MoodScenario("new_years_eve", 70.0, {"joy": 42, "trust": 28, "anticipation": 30}),
+    "spring_festival": MoodScenario("spring_festival", 84.0, {"joy": 46, "trust": 30, "anticipation": 36}),
+    "lantern_festival": MoodScenario("lantern_festival", 72.0, {"joy": 40, "trust": 28, "anticipation": 30}),
+    "dragon_boat": MoodScenario("dragon_boat", 68.0, {"joy": 36, "trust": 24, "anticipation": 24}),
+    "qixi": MoodScenario("qixi", 74.0, {"joy": 42, "trust": 30, "anticipation": 34}),
+    "mid_autumn": MoodScenario("mid_autumn", 76.0, {"joy": 42, "trust": 34, "anticipation": 28}),
+    "double_ninth": MoodScenario("double_ninth", 62.0, {"joy": 26, "trust": 32, "anticipation": 16}),
+    "new_year": MoodScenario("new_year", 78.0, {"joy": 40, "trust": 26, "anticipation": 38}),
+    "national_day": MoodScenario("national_day", 78.0, {"joy": 40, "trust": 26, "anticipation": 32}),
+    "christmas": MoodScenario("christmas", 74.0, {"joy": 40, "trust": 26, "anticipation": 30}),
+}
+
+# 公历固定节日（月, 日）→ 节日 key
+SOLAR_FESTIVALS: dict[tuple[int, int], str] = {
+    (1, 1): "new_year",
+    (7, 12): "tianyi_birthday",
+    (10, 1): "national_day",
+    (12, 25): "christmas",
+}
+
+# 农历节日预计算表 2026–2035（"月-日" → 节日 key；无第三方依赖；2036 起需续表）
+_LUNAR_FESTIVAL_ROWS: dict[int, dict[str, str]] = {
+    2026: {"02-16": "new_years_eve", "02-17": "spring_festival", "03-03": "lantern_festival", "06-19": "dragon_boat", "08-19": "qixi", "09-25": "mid_autumn", "10-18": "double_ninth"},
+    2027: {"02-05": "new_years_eve", "02-06": "spring_festival", "02-20": "lantern_festival", "06-09": "dragon_boat", "08-08": "qixi", "09-15": "mid_autumn", "10-08": "double_ninth"},
+    2028: {"01-25": "new_years_eve", "01-26": "spring_festival", "02-09": "lantern_festival", "05-28": "dragon_boat", "08-26": "qixi", "10-03": "mid_autumn", "10-26": "double_ninth"},
+    2029: {"02-12": "new_years_eve", "02-13": "spring_festival", "02-27": "lantern_festival", "06-16": "dragon_boat", "08-16": "qixi", "09-22": "mid_autumn", "10-16": "double_ninth"},
+    2030: {"02-02": "new_years_eve", "02-03": "spring_festival", "02-17": "lantern_festival", "06-05": "dragon_boat", "08-05": "qixi", "09-12": "mid_autumn", "10-05": "double_ninth"},
+    2031: {"01-22": "new_years_eve", "01-23": "spring_festival", "02-06": "lantern_festival", "06-24": "dragon_boat", "08-24": "qixi", "10-01": "mid_autumn", "10-24": "double_ninth"},
+    2032: {"02-10": "new_years_eve", "02-11": "spring_festival", "02-25": "lantern_festival", "06-12": "dragon_boat", "08-12": "qixi", "09-19": "mid_autumn", "10-12": "double_ninth"},
+    2033: {"01-30": "new_years_eve", "01-31": "spring_festival", "02-14": "lantern_festival", "06-01": "dragon_boat", "08-01": "qixi", "09-08": "mid_autumn", "10-01": "double_ninth"},
+    2034: {"02-18": "new_years_eve", "02-19": "spring_festival", "03-05": "lantern_festival", "06-20": "dragon_boat", "08-20": "qixi", "09-27": "mid_autumn", "10-20": "double_ninth"},
+    2035: {"02-07": "new_years_eve", "02-08": "spring_festival", "02-22": "lantern_festival", "06-10": "dragon_boat", "08-10": "qixi", "09-16": "mid_autumn", "10-09": "double_ninth"},
+}
+LUNAR_FESTIVAL_DATES: dict[int, dict[tuple[int, int], str]] = {
+    year: {tuple(int(x) for x in md.split("-")): key for md, key in row.items()}
+    for year, row in _LUNAR_FESTIVAL_ROWS.items()
+}
+
+
 # 对外短语池（22 个）；只允许输出这里的词
 VALID_LABELS: tuple[str, ...] = (
     "精神不错", "平静", "懒懒的", "有点累、犯困",
@@ -156,17 +236,61 @@ def scenario_emotions(scenario: MoodScenario) -> dict[str, int]:
     return {dim: int(scenario.emotions.get(dim, 0)) for dim in MOOD_DIMS}
 
 
-def base_for_day(now: int | float) -> tuple[str, int, dict[str, int]]:
-    """当日基线：返回 (day_key, energy, emotions)；夜间对精力 -10。"""
+def _calendar_enabled(settings: Any) -> bool:
+    return bool(getattr(settings, "mood_calendar_enabled", True))
+
+
+def calendar_profile_for_day(day_key: str) -> CalendarProfile:
+    """按心情日期键返生日历画像：季节 + 生效节日（纯函数；同节日多候选按优先级取高者）。"""
+    day = date.fromisoformat(str(day_key))
+    season = SEASON_BY_MONTH.get(day.month, "winter")
+    candidates: list[str] = []
+    solar = SOLAR_FESTIVALS.get((day.month, day.day))
+    if solar:
+        candidates.append(solar)
+    lunar = LUNAR_FESTIVAL_DATES.get(day.year, {}).get((day.month, day.day))
+    if lunar:
+        candidates.append(lunar)
+    festival = ""
+    if candidates:
+        # 优先级高者胜；优先级相同时按出现顺序（公历在前，实际无同日并列）
+        festival = max(candidates, key=lambda k: FESTIVAL_PRIORITY.get(k, 0))
+    override = FESTIVAL_SCENARIOS.get(festival) if festival else None
+    return CalendarProfile(season=season, festival=festival, override=override)
+
+
+def _effective_day_base(
+    day_key: str, *, calendar: bool = True
+) -> tuple[str, float, dict[str, int], CalendarProfile]:
+    """当日有效场景与基线：日历开启时节日覆盖 / 季节修饰；关闭时返回原始 16 场景。"""
+    daily = scenario_for_mood_day(day_key)
+    if not calendar:
+        return daily.key, float(daily.energy), scenario_emotions(daily), CalendarProfile(season="")
+    profile = calendar_profile_for_day(day_key)
+    if profile.override is not None:
+        eff = profile.override
+        return eff.key, float(eff.energy), scenario_emotions(eff), profile
+    energy = float(daily.energy)
+    emo = scenario_emotions(daily)
+    d_energy, d_emotions = SEASON_MODIFIERS.get(profile.season, (0.0, {}))
+    energy += float(d_energy)
+    for dim, delta in d_emotions.items():
+        emo[dim] = int(max(0, min(100, int(emo.get(dim, 0)) + int(delta))))
+    return daily.key, energy, emo, profile
+
+
+def base_for_day(
+    now: int | float, *, calendar: bool = True
+) -> tuple[str, int, dict[str, int]]:
+    """当日基线：返回 (day_key, energy, emotions)；日历开启时含节日覆盖/季节修饰；夜间对精力 -10。"""
     ts = int(now)
     day = mood_day_key(ts)
-    sc = scenario_for_mood_day(day)
-    energy = float(sc.energy)
+    _key, energy, emo, _profile = _effective_day_base(day, calendar=calendar)
     hour = datetime.fromtimestamp(ts).hour
     if hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR:
         energy -= NIGHT_ENERGY_PENALTY
     energy = max(0.0, min(100.0, energy))
-    return day, int(round(energy)), scenario_emotions(sc)
+    return day, int(round(energy)), emo
 
 
 # ==================== 双轴 → 短语 ====================
@@ -549,7 +673,7 @@ def ensure_mood(
     ts = int(time.time() if now is None else now)
     with store.write_tx():
         prev = read_stored_mood(store)
-        day, base_energy, base_emo = base_for_day(ts)
+        day, base_energy, base_emo = base_for_day(ts, calendar=_calendar_enabled(settings))
         new_day = prev is None or prev["day_key"] != day
         if new_day:
             state = _fresh_state(day, base_energy, base_emo, ts, label_at=ts)
@@ -584,7 +708,7 @@ def apply_judgment_mood(
     delta = judgment_mood_delta(fav_applied, int_applied, fav_raw)
     with store.write_tx():
         prev = read_stored_mood(store)
-        day, base_energy, base_emo = base_for_day(ts)
+        day, base_energy, base_emo = base_for_day(ts, calendar=_calendar_enabled(settings))
         new_day = prev is None or prev["day_key"] != day
         if new_day:
             state = _fresh_state(day, base_energy, base_emo, ts, label_at=ts)
@@ -602,7 +726,7 @@ def apply_judgment_mood(
 def compute_mood(store: Any, settings: Any, now: int | float) -> dict[str, Any]:
     """只读计算当日基线状态（不读关键词、不写库）。"""
     ts = int(now)
-    day, base_energy, base_emo = base_for_day(ts)
+    day, base_energy, base_emo = base_for_day(ts, calendar=_calendar_enabled(settings))
     return _fresh_state(day, base_energy, base_emo, ts, label_at=0)
 
 
@@ -625,7 +749,7 @@ def peek_mood(
     ts = int(time.time() if now is None else now)
     try:
         prev = read_stored_mood(store)
-        day, base_energy, base_emo = base_for_day(ts)
+        day, base_energy, base_emo = base_for_day(ts, calendar=_calendar_enabled(settings))
     except Exception:
         return None
     if prev is not None and prev.get("day_key") == day:
@@ -651,17 +775,22 @@ def mood_snapshot(store: Any, settings: Any, now: int | float | None = None) -> 
     mode = str(getattr(settings, "mode", "observe") or "observe")
     active = enabled and mode == "active"
     day = mood_day_key(ts)
-    scenario = scenario_for_mood_day(day)
     hour = datetime.fromtimestamp(ts).hour
     night = hour >= NIGHT_START_HOUR or hour < NIGHT_END_HOUR
-    _, base_energy, base_emotions = base_for_day(ts)
+    calendar_enabled = _calendar_enabled(settings)
+    eff_key, eff_energy, eff_emotions, profile = _effective_day_base(
+        day, calendar=calendar_enabled
+    )
+    _, base_energy, base_emotions = base_for_day(ts, calendar=calendar_enabled)
     baseline = {
         "day_key": day,
         "energy": int(base_energy),
         "emotions": {d: int(base_emotions.get(d, 0)) for d in MOOD_DIMS},
-        "scenario_key": scenario.key,
-        "scenario_energy": int(round(scenario.energy)),
-        "scenario_emotions": scenario_emotions(scenario),
+        "scenario_key": eff_key,
+        "scenario_energy": int(round(eff_energy)),
+        "scenario_emotions": eff_emotions,
+        "season": profile.season if calendar_enabled else "",
+        "festival": profile.festival if calendar_enabled else "",
         "night_penalty_applied": bool(night),
     }
     current: dict[str, Any] | None = None

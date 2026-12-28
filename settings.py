@@ -70,6 +70,7 @@ class BondSettings:
     backup_interval_hours: int
     backup_keep: int
     mood_enabled: bool
+    mood_calendar_enabled: bool
     intim_down_daily: float
     intim_neglect_days: int
     fav_decay_enabled: bool
@@ -229,6 +230,7 @@ class BondSettings:
             backup_interval_hours=max(1, as_int("backup_interval_hours")),
             backup_keep=max(1, as_int("backup_keep")),
             mood_enabled=as_bool("mood_enabled"),
+            mood_calendar_enabled=as_bool("mood_calendar_enabled"),
             intim_down_daily=max(0.0, as_float("intim_down_daily")),
             intim_neglect_days=max(1, as_int("intim_neglect_days")),
             fav_decay_enabled=as_bool("fav_decay_enabled"),

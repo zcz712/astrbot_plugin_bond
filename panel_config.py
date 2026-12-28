@@ -21,6 +21,7 @@ GROUP_ORDER: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         (
             "mode",
             "mood_enabled",
+            "mood_calendar_enabled",
             "backup_enabled",
             "fav_decay_enabled",
             "mention_context_enabled",

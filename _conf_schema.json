@@ -233,6 +233,12 @@
         "type": "bool",
         "default": true
     },
+    "mood_calendar_enabled": {
+        "description": "心情日历：季节修饰与节日覆盖",
+        "hint": "开启后每日心情基线叠加四季修饰，公历/农历节日（元旦、洛天依生日、除夕/春节/元宵/端午/七夕/中秋/重阳、国庆、圣诞）覆盖当日场景；所有群共用同一日历、05:00 换日，保持跨群一致与确定性。",
+        "type": "bool",
+        "default": true
+    },
     "intim_down_daily": {
         "description": "亲密每日因明确伤害最多下降量",
         "hint": "只有明确冒犯（标注 fav_raw≤-3）才扣亲密；当日累计不超过此值。",
