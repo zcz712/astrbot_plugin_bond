@@ -653,14 +653,24 @@ async function deleteDetailEvent(eventId, anchor) {
   clearErr();
   const uid = String($("#adj-uid").value || STATE.selectedUid || "").trim();
   if (!uid) { showErr("请先读取档案"); return; }
+  const detail = STATE.detail || {};
+  const ev = (detail.events || []).find((x) => Number(x.id) === Number(eventId));
+  const isKey = !!(ev && (Number(ev.importance || 0) || Number(ev.pinned || 0)));
   const ok = await uiConfirm(
-    "确定删除这条近事？\n删除近事不会自动改写印象/关系定位，印象里可能仍提到这件事；需要时请在详情中手动修改印象",
+    isKey
+      ? "确定删除这条关键近事（重要/置顶）？\n删除后下一轮对话会自动重写印象与关系定位，模型可能仍保留部分旧描述；需要时可在详情中手动修改。"
+      : "确定删除这条近事？\n普通近事删除不会自动改写印象/关系定位，印象里可能仍提到这件事；需要时请在详情中手动修改印象",
     { anchor: anchor, title: "删除近事" }
   );
   if (!ok) return;
   try {
     const d = await api("delete_event/" + b64url(JSON.stringify({ user_id: uid, event_id: Number(eventId) })), "POST", {});
-    toast(d && d.deleted ? "✅ 已删除该条近事" : "该近事已不存在", anchor);
+    toast(
+      d && d.deleted
+        ? (d.im_pending_set ? "✅ 已删除关键近事，下一轮对话将更新印象/定位" : "✅ 已删除该条近事")
+        : "该近事已不存在",
+      anchor
+    );
     await loadUser(uid);
     await loadUsers();
     STATE.loaded.stats = false;

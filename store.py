@@ -675,8 +675,14 @@ class Store:
             ).fetchone()
         return dict(row) if row is not None else None
 
-    def delete_event(self, user_id: str, event_id: int | str) -> bool:
-        """只删除属于该用户的指定事件；不存在/属于他人返回 False（幂等）。"""
+    def delete_event_with_info(
+        self, user_id: str, event_id: int | str
+    ) -> dict[str, Any]:
+        """删除指定近事并返回 {deleted,key_event,im_pending_set,event_id}。
+
+        v2.1.13（16b）：关键近事（importance=1 或 pinned=1）删除后自动把该用户
+        im_pending 置 1，让下一轮 active 请求重写印象/关系定位；普通近事不置位。
+        """
         uid = _require_user_id(user_id)
         try:
             if isinstance(event_id, bool):
@@ -686,12 +692,34 @@ class Store:
             raise ValueError("event_id 必须是正整数") from None
         if eid <= 0:
             raise ValueError("event_id 必须是正整数")
+        ts = int(time.time())
         with self._lock:
+            row = self._con.execute(
+                "SELECT importance, pinned FROM events WHERE id = ? AND user_id = ?",
+                (eid, uid),
+            ).fetchone()
+            if row is None:
+                return {"deleted": False, "key_event": False,
+                        "im_pending_set": False, "event_id": eid}
+            key_event = bool(int(row["importance"] or 0) or int(row["pinned"] or 0))
             cur = self._con.execute(
                 "DELETE FROM events WHERE id = ? AND user_id = ?", (eid, uid)
             )
+            deleted = int(cur.rowcount or 0) > 0
+            im_pending_set = False
+            if deleted and key_event:
+                cur2 = self._con.execute(
+                    "UPDATE users SET im_pending = 1, updated_at = ? WHERE user_id = ?",
+                    (ts, uid),
+                )
+                im_pending_set = int(cur2.rowcount or 0) > 0
             self._commit_locked()
-        return int(cur.rowcount or 0) > 0
+        return {"deleted": deleted, "key_event": key_event,
+                "im_pending_set": im_pending_set, "event_id": eid}
+
+    def delete_event(self, user_id: str, event_id: int | str) -> bool:
+        """只删除属于该用户的指定事件；不存在/属于他人返回 False（幂等）。"""
+        return bool(self.delete_event_with_info(user_id, event_id)["deleted"])
 
     # ==================== judgments ====================
 

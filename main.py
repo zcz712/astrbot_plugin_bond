@@ -886,7 +886,7 @@ class BondPlugin(Star):
             return self._err(str(e))
 
     async def api_delete_event(self, payload: str = "", **kwargs: Any) -> dict[str, Any]:
-        """删除某用户单条近事（不会自动改写印象/关系定位）。"""
+        """删除某用户单条近事；关键近事（重要/置顶）删除后自动置 im_pending，下一轮重写印象。"""
         try:
             if self.store is None:
                 return self._err("存储未初始化")
@@ -903,9 +903,15 @@ class BondPlugin(Star):
                 return self._err("事件 ID 必须是正整数")
             if event_id <= 0:
                 return self._err("事件 ID 必须是正整数")
-            deleted = self.store.delete_event(uid, event_id)
+            res = self.store.delete_event_with_info(uid, event_id)
             return self._ok(
-                {"deleted": bool(deleted), "user_id": uid, "event_id": event_id}
+                {
+                    "deleted": bool(res["deleted"]),
+                    "user_id": uid,
+                    "event_id": event_id,
+                    "key_event": bool(res["key_event"]),
+                    "im_pending_set": bool(res["im_pending_set"]),
+                }
             )
         except Exception as e:
             return self._err(str(e))
