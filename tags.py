@@ -32,9 +32,23 @@ _TAG_PATTERN = (
 _TAG_RE = re.compile(_TAG_PATTERN, re.IGNORECASE)
 # 残留字段片段：模型偶尔把 |rel:…|im:… 写在闭合括号外（或整段无 fav 头），发送前/解析时一并清除
 _TAG_REMNANT_RE = re.compile(
-    r"(?:[ \t]*[|｜][ \t]*(?:ev|rel|im)[ \t]*[:：][^|\r\n]*)+[ \t]*$"
+    r"(?:[ \t]*[|｜(（][ \t]*(?:ev|rel|im)[ \t]*[:：][^|｜\r\n)）]*)+[ \t]*[)）]?[ \t]*$",
+    re.IGNORECASE,
+)
+# 宽松兜底（v2.1.14 防泄漏）：未闭合或畸形标签（如 `[fav:+1|int:+0|im:…` 缺右括号、
+# `[l fav:+1|int:+0]` 括号内混入杂字）。只认带 fav 键的方括号片段，避免误伤普通正文。
+_LOOSE_TAG_RE = re.compile(
+    r"[\[【［][^\r\n\[\]【】［］]{0,16}?fav[ \t]*[:：][ \t]*[+\-＋－]?\d+"
+    r"[^\r\n\[\]【】［］]*(?:[\]】］]|$)",
+    re.IGNORECASE | re.MULTILINE,
 )
 _BRACKET_OPEN = ("[", "【", "［")
+
+# 疑似标签残片（用于剥离后的诊断告警：只看形态，不落原文、不参与解析）
+_SUSPECT_TAG_RE = re.compile(
+    r"[\[【［][^\r\n]{0,32}?(?:fav|int)[ \t]*[:：][ \t]*[+\-＋－]?\d+",
+    re.IGNORECASE,
+)
 
 REL_LABEL_MAX_CHARS = 12
 
@@ -97,11 +111,27 @@ def _match_is_standalone_line(text: str, m: re.Match[str]) -> bool:
     return not text[m.end() : line_end].strip(" \t")
 
 
+def _cleanup_after_removal(body: str) -> str:
+    body = _TAG_REMNANT_RE.sub("", body)
+    body = body.rstrip()
+    # 清理移除标注后遗留的多余空行
+    body = re.sub(r"\n[ \t]*\n[ \t]*\n+", "\n\n", body)
+    return body
+
+
 def _remove_tags(text: str) -> tuple[str, TagValues | None]:
-    """移除文本中全部标注（独立行连行删除，内联标注直接移除），返回 (正文, 最后一个标注)。"""
+    """移除文本中全部标注（独立行连行删除，内联标注直接移除），返回 (正文, 最后一个标注)。
+
+    完整合法标注按 ``_TAG_RE`` 解析并移除；另外用 ``_LOOSE_TAG_RE`` 清除未闭合/畸形
+    标签残片（防泄漏优先，不产生判定值）。无任何标签迹象时原样返回 (text, None)。
+    """
     matches = list(_TAG_RE.finditer(text))
     if not matches:
-        return text, None
+        if not _LOOSE_TAG_RE.search(text):
+            return text, None
+        body = _LOOSE_TAG_RE.sub("", text)
+        body = _LOOSE_TAG_RE.sub("", _TAG_REMNANT_RE.sub("", body))
+        return _cleanup_after_removal(body), None
 
     spans: list[tuple[int, int]] = []
     for m in matches:
@@ -128,12 +158,11 @@ def _remove_tags(text: str) -> tuple[str, TagValues | None]:
         parts.append(text[cursor:start])
         cursor = end
     parts.append(text[cursor:])
-    body = "".join(parts).rstrip()
-    # 清理标注括号外尾部残留的 |rel:…|im:… / |ev:… 字段片段（防泄漏）
-    body = _TAG_REMNANT_RE.sub("", body).rstrip()
-    # 清理移除标注后遗留的多余空行
-    body = re.sub(r"\n[ \t]*\n[ \t]*\n+", "\n\n", body)
-    return body, _parse_match(matches[-1])
+    body = "".join(parts)
+    # 还有其他未闭合/畸形标签残片时一并清除
+    if _LOOSE_TAG_RE.search(body):
+        body = _LOOSE_TAG_RE.sub("", _TAG_REMNANT_RE.sub("", body))
+    return _cleanup_after_removal(body), _parse_match(matches[-1])
 
 
 def split_trailing_tag(text: str) -> tuple[str, TagValues | None]:
@@ -356,3 +385,23 @@ class StreamingTagCleaner:
         if tag is not None:
             return body
         return remaining
+
+
+def response_plain_text(resp: object) -> str:
+    """尽量取响应纯文本（result_chain 的 Plain 段合并，否则 completion_text）；只读。"""
+    chain_obj = getattr(resp, "result_chain", None)
+    chain = getattr(chain_obj, "chain", None) if chain_obj is not None else None
+    if isinstance(chain, list) and chain:
+        text = _plain_only_text(chain)
+        if text.strip():
+            return text
+    value = getattr(resp, "completion_text", "")
+    return value if isinstance(value, str) else str(value or "")
+
+
+def tag_residue_detected(text: object) -> bool:
+    """剥离后仍存在疑似标签残片（如超长前缀/缺 fav 头的畸形标签）时返回 True。"""
+    if not isinstance(text, str) or not text:
+        return False
+    body, _tag = split_trailing_tag(text)
+    return bool(_SUSPECT_TAG_RE.search(body))

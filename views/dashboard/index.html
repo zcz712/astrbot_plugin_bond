@@ -167,7 +167,7 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
       <div class="field"><label for="adj-fav">好感（-100 ~ 100）</label><input id="adj-fav" type="number" step="0.5" placeholder="留空表示不改"></div>
       <div class="field"><label for="adj-intim">亲密（0 ~ 100）</label><input id="adj-intim" type="number" step="0.5" placeholder="留空表示不改"></div>
       <div class="field"><label for="adj-rel">关系定位（≤12 字）</label><input id="adj-rel" maxlength="12" placeholder="如 聊得来的同好；留空表示清除"></div>
-      <div class="field wide"><label for="adj-imp">印象（≤120 字）</label><textarea id="adj-imp" rows="3" maxlength="120" placeholder="留空表示清除；保存会重置印象更新计数"></textarea></div>
+      <div class="field wide"><label for="adj-imp" id="adj-imp-label">印象（≤120 字）</label><textarea id="adj-imp" rows="3" maxlength="120" placeholder="留空表示清除；保存会重置印象更新计数"></textarea></div>
     </div>
     <div class="toolbar">
       <button class="primary" id="adj-load">读取档案</button>
@@ -346,7 +346,7 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
 </div>
 
 <script>
-const STATE = { tab: "users", bridge: null, users: [], stageOrder: [], events: [], selectedUid: "", detail: null, backups: [], mood: null, config: null, cfgCollapsed: null, loaded: { users: false, events: false, stats: false, mood: false, config: false } };
+const STATE = { tab: "users", bridge: null, users: [], usersTotal: 0, imMaxChars: 120, stageOrder: [], events: [], selectedUid: "", detail: null, backups: [], mood: null, config: null, cfgCollapsed: null, loaded: { users: false, events: false, stats: false, mood: false, config: false } };
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -513,6 +513,16 @@ function sortUsers(list) {
     default: return rows.sort(byTsDesc("last_seen_at"));
   }
 }
+function applyImpressionLimit(v) {
+  let n = Number(v);
+  if (!Number.isFinite(n) || n < 1) n = 120;
+  n = Math.max(1, Math.min(500, Math.round(n)));
+  STATE.imMaxChars = n;
+  const el = $("#adj-imp");
+  if (el) el.setAttribute("maxlength", String(n));
+  const lb = $("#adj-imp-label");
+  if (lb) lb.textContent = "印象（≤" + n + " 字）";
+}
 function renderUsers() {
   const q = ($("#user-search").value || "").trim().toLowerCase();
   const filtered = STATE.users.filter((u) => {
@@ -522,7 +532,11 @@ function renderUsers() {
       || String(u.impression || "").toLowerCase().includes(q);
   });
   const list = sortUsers(filtered);
-  $("#users-count").textContent = "共 " + STATE.users.length + " 人" + (q ? "，筛选出 " + list.length + " 人" : "");
+  const total = Number.isFinite(Number(STATE.usersTotal)) && Number(STATE.usersTotal) > 0 ? Number(STATE.usersTotal) : STATE.users.length;
+  let countText = "共 " + total + " 人";
+  if (STATE.users.length < total) countText += "（已载入最近 " + STATE.users.length + " 人）";
+  if (q) countText += "，筛选出 " + list.length + " 人";
+  $("#users-count").textContent = countText;
   $("#users-empty").hidden = list.length > 0;
   $("#users-body").innerHTML = list.map((u) => {
     const imp = String(u.impression || "").trim();
@@ -543,9 +557,11 @@ function renderUsers() {
 async function loadUsers() {
   clearErr();
   try {
-    const d = await api("users/300");
+    const d = await api("users/1000");
     STATE.users = d.users || [];
+    STATE.usersTotal = Number(d.total != null ? d.total : STATE.users.length);
     STATE.stageOrder = Array.isArray(d.stage_order) ? d.stage_order : [];
+    if (d.im_max_chars != null) applyImpressionLimit(d.im_max_chars);
     renderMood(d.mood);
     STATE.loaded.users = true;
     renderUsers();
@@ -730,7 +746,8 @@ async function saveProfile() {
   const relation_label = String($("#adj-rel").value || "").trim();
   const impression = String($("#adj-imp").value || "").trim();
   if (relation_label.length > 12) { showErr("关系定位最多 12 字"); return; }
-  if (impression.length > 120) { showErr("印象最多 120 字"); return; }
+  const impMax = Number(STATE.imMaxChars) || 120;
+  if (impression.length > impMax) { showErr("印象最多 " + impMax + " 字"); return; }
   try {
     await api("update/" + b64url(JSON.stringify({ user_id: uid, relation_label: relation_label, impression: impression })), "POST", {});
     toast("✅ 已保存定位与印象", $("#adj-profile-save"));

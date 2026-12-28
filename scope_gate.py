@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 _ALLOWED_SEPARATORS = re.compile(r"[,;\r\n]+")
+WARN_INTERVAL_SECONDS = 600
 
 # 失败原因标签（不对外暴露，只用于内部判断与测试）
 REASON_CONFIG_UNAVAILABLE = "config_unavailable"
@@ -85,27 +88,65 @@ class ScopeGate:
     def __init__(self, config_path: str | Path, logger: Any = None):
         self.config_path = Path(config_path)
         self._logger = logger or logging.getLogger("astrbot_plugin_bond")
+        self._cache_key: tuple[int, int] | None = None
+        self._cache_policy: GatePolicy | None = None
+        self._cache_loaded = False
+        self._warn_last_at = 0.0
+        self._warn_last_detail = ""
 
     # ---------- 读取与解析 ----------
 
     def _warn_unavailable(self, detail: str) -> None:
-        # 失败即全禁；日志只说原因，不输出配置内容
+        # 失败即全禁；日志只说原因，不输出配置内容；同一原因 10 分钟最多告警一次
+        now = time.monotonic()
+        if (
+            detail == self._warn_last_detail
+            and self._warn_last_at > 0
+            and now - self._warn_last_at < WARN_INTERVAL_SECONDS
+        ):
+            return
+        self._warn_last_detail = detail
+        self._warn_last_at = now
         self._logger.warning(f"[bond] 范围门配置不可用，已全禁：{detail}")
 
+    def _stat_key(self) -> tuple[int, int] | None:
+        try:
+            st = os.stat(self.config_path)
+        except OSError:
+            return None
+        return (int(st.st_mtime_ns), int(st.st_size))
+
     def load(self) -> GatePolicy | None:
-        """读取并解析配置；失败返回 None 并告警。"""
+        """读取并解析配置（按 mtime/size 缓存）；失败返回 None 并告警。"""
+        key = self._stat_key()
+        if key is None:
+            self._cache_key = None
+            self._cache_policy = None
+            self._cache_loaded = False
+            self._warn_unavailable(f"文件不存在（{self.config_path}）")
+            return None
+        if self._cache_loaded and key == self._cache_key:
+            return self._cache_policy
+        detail: str | None = None
+        policy: GatePolicy | None = None
         try:
             # utf-8-sig：兼容带/不带 BOM 的文件
             with open(self.config_path, encoding="utf-8-sig") as f:
                 data = json.load(f)
-            return self._parse(data)
+            policy = self._parse(data)
         except FileNotFoundError:
-            self._warn_unavailable(f"文件不存在（{self.config_path}）")
+            detail = f"文件不存在（{self.config_path}）"
         except GateConfigError as e:
-            self._warn_unavailable(f"配置结构不合法（{e}）")
+            detail = f"配置结构不合法（{e}）"
         except Exception as e:
-            self._warn_unavailable(f"{type(e).__name__}: {e}")
-        return None
+            detail = f"{type(e).__name__}: {e}"
+        self._cache_key = key
+        self._cache_policy = policy
+        self._cache_loaded = True
+        if detail is not None:
+            # 失败结果同样按 mtime/size 缓存，避免每条消息重复解析与刷屏
+            self._warn_unavailable(detail)
+        return policy
 
     @staticmethod
     def _parse(data: Any) -> GatePolicy:
@@ -194,11 +235,13 @@ class ScopeGate:
             return False, REASON_WHITELIST_EMPTY
 
         # 4. 候选集：发送者 / 完整会话 id / 群号 / 平台名:发送者 id / 身份别名解析结果
+        # 注意：昵称（sender_name）是用户可自行修改的展示文本，绝不直接作为白名单候选；
+        # 仅在 identity_aliases 显式配置了映射时才作为查表键（由管理员显式建立别名）。
         plat = _norm(platform)
         if not plat and ":" in origin:
             plat = origin.split(":", 1)[0]
         candidates: set[str] = set()
-        for value in (sender, origin, group, sender_name.strip().casefold()):
+        for value in (sender, origin, group):
             if value:
                 candidates.add(value)
         if sender and plat:
@@ -217,7 +260,7 @@ class ScopeGate:
                     identity = aliases[probe.casefold()]
                     break
         if not identity:
-            identity = sender or sender_name.strip().casefold() or origin
+            identity = sender or origin
         if identity:
             candidates.add(identity.casefold())
 

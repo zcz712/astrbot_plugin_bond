@@ -496,7 +496,7 @@ class Store:
     def delete_user(self, user_id: str) -> bool:
         """归零删除档案（含事件、判定台账、阶段记录）；返回是否存在档案。"""
         uid = _require_user_id(user_id)
-        with self._lock:
+        with self.write_tx():
             exists = self._con.execute(
                 "SELECT 1 FROM users WHERE user_id = ?", (uid,)
             ).fetchone()
@@ -551,7 +551,7 @@ class Store:
             else (1 if int(importance) else 0)
         )
         pin = 1 if int(pinned or 0) else 0
-        with self._lock:
+        with self.write_tx():
             cur = self._con.execute(
                 """INSERT INTO events
                    (user_id, kind, text, fav_delta, int_delta, scope, umo, created_at,
@@ -693,7 +693,7 @@ class Store:
         if eid <= 0:
             raise ValueError("event_id 必须是正整数")
         ts = int(time.time())
-        with self._lock:
+        with self.write_tx():
             row = self._con.execute(
                 "SELECT importance, pinned FROM events WHERE id = ? AND user_id = ?",
                 (eid, uid),
@@ -937,19 +937,6 @@ class Store:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def count_active_positive_judgments(
-        self, start_ts: int | float, end_ts: int | float
-    ) -> int:
-        """[start_ts, end_ts) 内 mode='active' 且生效好感增量 >= 2 的判定条数。"""
-        with self._lock:
-            row = self._con.execute(
-                """SELECT COUNT(*) FROM judgments
-                   WHERE created_at >= ? AND created_at < ?
-                     AND mode = 'active' AND missed = 0 AND fav_applied >= ?""",
-                (int(start_ts), int(end_ts), 2.0),
-            ).fetchone()
-        return int(row[0]) if row else 0
-
     # ==================== 内部元数据 ====================
 
     def get_meta(self, key: str, default: str | None = None) -> str | None:
@@ -1042,6 +1029,12 @@ class Store:
                 )
                 try:
                     self._restore_copy(path)
+                    # 恢复后补齐结构：旧版 v2 快照可能缺后续增量列/索引（source、residual_*、
+                    # importance/pinned、identity_*、decay_log 索引等），不补齐则运行期查询/写入报错
+                    self._con.executescript(_SCHEMA)
+                    self._ensure_daily_columns_locked()
+                    self._con.execute("PRAGMA user_version=2")
+                    self._con.commit()
                 except Exception as e:  # noqa: BLE001
                     try:
                         self._restore_copy(Path(pre["path"]))
@@ -1079,28 +1072,52 @@ class Store:
 
     # ==================== M3：面板查询与漂移统计 ====================
 
+    @staticmethod
+    def _like_escape(query: str) -> str:
+        """转义 LIKE 通配符，让搜索按字面匹配（配合 ESCAPE '\\'）。"""
+        text = str(query or "")
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     def list_users_filtered(
-        self, query: str = "", limit: int = 300
+        self, query: str = "", limit: int = 300, *, offset: int = 0
     ) -> list[dict[str, Any]]:
-        """按最近互动倒序列出用户；query 非空时在 QQ 号/印象/阶段上做模糊匹配。"""
+        """按最近互动倒序列出用户；query 非空时在 QQ 号/印象/阶段上做字面模糊匹配。"""
         limit = max(1, min(1000, int(limit)))
+        offset = max(0, int(offset))
         q = str(query or "").strip()
         with self._lock:
             if q:
-                like = f"%{q}%"
+                like = f"%{self._like_escape(q)}%"
                 rows = self._con.execute(
                     """SELECT * FROM users
-                       WHERE user_id LIKE ? OR impression LIKE ? OR stage_shown LIKE ?
-                       ORDER BY last_seen_at DESC, user_id ASC LIMIT ?""",
-                    (like, like, like, limit),
+                       WHERE user_id LIKE ? ESCAPE '\\' OR impression LIKE ? ESCAPE '\\'
+                             OR stage_shown LIKE ? ESCAPE '\\'
+                       ORDER BY last_seen_at DESC, user_id ASC LIMIT ? OFFSET ?""",
+                    (like, like, like, limit, offset),
                 ).fetchall()
             else:
                 rows = self._con.execute(
                     """SELECT * FROM users
-                       ORDER BY last_seen_at DESC, user_id ASC LIMIT ?""",
-                    (limit,),
+                       ORDER BY last_seen_at DESC, user_id ASC LIMIT ? OFFSET ?""",
+                    (limit, offset),
                 ).fetchall()
         return [dict(r) for r in rows]
+
+    def count_users_filtered(self, query: str = "") -> int:
+        """与 list_users_filtered 相同口径的用户总数（分页/截断提示用）。"""
+        q = str(query or "").strip()
+        with self._lock:
+            if q:
+                like = f"%{self._like_escape(q)}%"
+                row = self._con.execute(
+                    """SELECT COUNT(*) FROM users
+                       WHERE user_id LIKE ? ESCAPE '\\' OR impression LIKE ? ESCAPE '\\'
+                             OR stage_shown LIKE ? ESCAPE '\\'""",
+                    (like, like, like),
+                ).fetchone()
+            else:
+                row = self._con.execute("SELECT COUNT(*) FROM users").fetchone()
+        return int(row[0]) if row else 0
 
     def recent_events(
         self, limit: int = 100, user_id: str | None = None

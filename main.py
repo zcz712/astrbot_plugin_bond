@@ -1,10 +1,11 @@
-"""astrbot_plugin_bond —— 情感好感度系统（v1）。
+"""astrbot_plugin_bond —— 情感好感度系统（v2.1.14）。
 
-M1：插件骨架 + SQLite 数据模型 + livingmemory 范围门 + 运行模式开关。
-M2：标注回路（固定说明注入、动态行注入、剥离、落库、校准/预算/递减、
-    阶段与印象更新、发送前末行兜底）。
-M3：在场累积（不唤醒）、/好感 与四条管理命令、Web 面板（用户列表/数值调整/
-    事件流/漂移统计）。
+- 范围门（livingmemory 白名单/黑名单复用）；三态模式 off/observe/active；
+- 标注注入与判定：固定说明 + 动态行（全局心情/关系/余温/定位/印象/近事/同场）+ 格式提醒，
+  回复只在 on_llm_response 解析、发送前在 on_decorating_result 统一剥离（历史保留标注）；
+- 状态演化：判定校准/预算/递减、阶段晋级与 7 天迟滞降级、好感衰减与亲密回落、
+  在场累积、印象/定位更新、漏标补判（额定配额）与 livingmemory 只读旧忆；
+- 交互：/好感、/好感帮助、管理员命令、Web 面板（用户/数值/事件/统计/心情/配置/备份/注入预览）。
 
 数据目录：``plugin_data/astrbot_plugin_bond/bond.db``（SQLite，WAL）。
 """
@@ -42,7 +43,13 @@ from .admin import (
 )
 from .dynamic import anchor_phrase, build_dynamic_line, estimate_tokens
 from .identity import request_has_identity_assertion
-from .fallback_judge import FALLBACK_TIMEOUT, judge_with_provider
+from .fallback_judge import (
+    FALLBACK_TIMEOUT,
+    MAX_CONCURRENT_FALLBACK,
+    MAX_FALLBACK_GLOBAL_PER_DAY,
+    MAX_FALLBACK_PER_USER_PER_DAY,
+    judge_with_provider,
+)
 from .judgment import process_fallback_judgment, process_judgment
 from .lm_bridge import recall_old_memories, should_recall, summarize_recalled
 from .mention import (
@@ -65,7 +72,12 @@ from .scope_gate import ScopeGate
 from .settings import BondSettings
 from .stages import sync_thresholds
 from .store import Store
-from .tags import parse_response_tag, strip_chain_tags
+from .tags import (
+    parse_response_tag,
+    response_plain_text,
+    strip_chain_tags,
+    tag_residue_detected,
+)
 
 try:  # AstrBot 4.30+ 的插件 Web 请求上下文（测试/旧框架可能没有）
     from astrbot.api.web import request as _web_request
@@ -116,6 +128,10 @@ class BondPlugin(Star):
         self._fallback_tasks: set[asyncio.Task] = set()
         self._fallback_locks: dict[str, asyncio.Lock] = {}
         self._fallback_warn_state: dict[str, float] = {}
+        self._fallback_sem: asyncio.Semaphore | None = None
+        self._fallback_day: str = ""
+        self._fallback_day_global: int = 0
+        self._fallback_day_user: dict[str, int] = {}
         global _ACTIVE_PLUGIN
         _ACTIVE_PLUGIN = weakref.ref(self)
 
@@ -789,15 +805,47 @@ class BondPlugin(Star):
         except Exception as e:
             return self._err(str(e))
 
-    async def api_users(self, limit: str = "300", **kwargs: Any) -> dict[str, Any]:
+    _USERS_MAX_LIMIT = 1000
+
+    def _request_query_param(self, name: str, default: str = "") -> str:
+        """读取当前插件 Web 请求的 query 参数（无请求上下文时返回 default）。"""
+        if _web_request is None:
+            return default
+        try:
+            value = _web_request.query.get(name, None)
+        except Exception:
+            return default
+        return default if value is None else str(value)
+
+    async def api_users(
+        self, limit: str = "300", query: str = "", offset: str = "0", **kwargs: Any
+    ) -> dict[str, Any]:
         try:
             if self.store is None:
                 return self._err("存储未初始化")
+            q_req = self._request_query_param("query", "")
+            q = (q_req if q_req else str(query or "")).strip()[:100]
+            off_req = self._request_query_param("offset", "")
+            raw_off = off_req if off_req.strip() else str(offset or "0")
+            try:
+                off = max(0, int(raw_off))
+            except (TypeError, ValueError):
+                off = 0
+            try:
+                lim = int(limit)
+            except (TypeError, ValueError):
+                lim = 300
+            lim = max(1, min(self._USERS_MAX_LIMIT, lim))
             return self._ok(
                 {
-                    "users": self.store.list_users_filtered(limit=int(limit)),
+                    "users": self.store.list_users_filtered(q, lim, offset=off),
+                    "total": self.store.count_users_filtered(q),
+                    "limit": lim,
+                    "offset": off,
+                    "query": q,
                     "mood": self._mood_public(self._mood_view()),
                     "stage_order": list(self.settings.stage_names),
+                    "im_max_chars": int(self.settings.im_max_chars),
                 }
             )
         except Exception as e:
@@ -1223,6 +1271,13 @@ class BondPlugin(Star):
             # 只解析、不剥离：让 AstrBot 写入会话历史的 assistant 原文保留标注供模型模仿，
             # 发送前由 on_decorating_result 统一剥离（防泄漏，且标注不进入用户消息）
             parsed = parse_response_tag(response)
+            try:
+                if tag_residue_detected(response_plain_text(response)):
+                    logger.warning(
+                        "[bond] 回复中检测到疑似未清理的标注残片（发送前将再次尝试剥离）"
+                    )
+            except Exception:
+                pass
             if not allowed:
                 logger.warning(
                     "[bond] 本轮在注入后模式或范围门发生变化：跳过判定（标注将在发送前剥离）"
@@ -1322,6 +1377,21 @@ class BondPlugin(Star):
         self._fallback_tasks.add(task)
         task.add_done_callback(self._fallback_tasks.discard)
 
+    def _fallback_quota_take(self, user_id: str, ts: int) -> bool:
+        """补判每日配额（按自然日）：每用户与全局分别封顶；超限返回 False 且不调用模型。"""
+        day = time.strftime("%Y-%m-%d", time.localtime(int(ts)))
+        if day != self._fallback_day:
+            self._fallback_day = day
+            self._fallback_day_global = 0
+            self._fallback_day_user = {}
+        if self._fallback_day_global >= MAX_FALLBACK_GLOBAL_PER_DAY:
+            return False
+        if self._fallback_day_user.get(user_id, 0) >= MAX_FALLBACK_PER_USER_PER_DAY:
+            return False
+        self._fallback_day_global += 1
+        self._fallback_day_user[user_id] = self._fallback_day_user.get(user_id, 0) + 1
+        return True
+
     async def _run_fallback_judge(
         self,
         *,
@@ -1339,6 +1409,11 @@ class BondPlugin(Star):
             try:
                 if not str(user_message or "").strip() or not str(reply_text or "").strip():
                     return
+                if not self._fallback_quota_take(user_id, ts):
+                    self._warn_fallback(
+                        "quota", "[bond] 漏标补判已达每日上限，本轮保持漏标"
+                    )
+                    return
                 getter = getattr(self.context, "get_using_provider", None)
                 if not callable(getter):
                     self._warn_fallback(
@@ -1353,9 +1428,12 @@ class BondPlugin(Star):
                         "provider", "[bond] 漏标补判无可用 provider，本轮保持漏标"
                     )
                     return
-                tag = await judge_with_provider(
-                    provider, user_message, reply_text, timeout=FALLBACK_TIMEOUT
-                )
+                if self._fallback_sem is None:
+                    self._fallback_sem = asyncio.Semaphore(MAX_CONCURRENT_FALLBACK)
+                async with self._fallback_sem:
+                    tag = await judge_with_provider(
+                        provider, user_message, reply_text, timeout=FALLBACK_TIMEOUT
+                    )
                 if tag is None:
                     self._warn_fallback(
                         "invalid",
@@ -1436,5 +1514,17 @@ class BondPlugin(Star):
             _tag, changed = strip_chain_tags(chain)
             if changed:
                 logger.debug("[bond] 发送前已剥离回复中的标注")
+            try:
+                remaining = "\n".join(
+                    str(getattr(comp, "text", ""))
+                    for comp in chain
+                    if comp.__class__.__name__ == "Plain"
+                )
+                if tag_residue_detected(remaining):
+                    logger.warning(
+                        "[bond] 发送前仍检测到疑似标注残片（已在崩溃保护内，请检查模型输出格式）"
+                    )
+            except Exception:
+                pass
         except Exception as e:
             logger.warning(f"[bond] on_decorating_result 兜底异常: {e}")

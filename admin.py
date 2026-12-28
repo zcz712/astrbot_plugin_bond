@@ -107,59 +107,61 @@ def set_user_values(
     """
     uid = parse_user_id(user_id)
     ts = int(time.time() if now is None else now)
-    existing = store.get_user(uid)
-    created = existing is None
-    if existing is None:
-        existing = store.ensure_user(
-            uid,
-            now=ts,
-            stage=settings.base_stage,
-            fav=settings.initial_fav,
-            intim=settings.initial_intim,
+    # 读-算-写整段放在同一事务：避免与判定/被动累积交错时覆盖对方的 fav/intim/stage
+    with store.write_tx():
+        existing = store.get_user(uid)
+        created = existing is None
+        if existing is None:
+            existing = store.ensure_user(
+                uid,
+                now=ts,
+                stage=settings.base_stage,
+                fav=settings.initial_fav,
+                intim=settings.initial_intim,
+            )
+        old_fav = float(existing.get("fav") or 0)
+        old_intim = float(existing.get("intim") or 0)
+        new_fav = _clamp(
+            float(fav) if fav is not None else old_fav, FAV_MIN, FAV_MAX
         )
-    old_fav = float(existing.get("fav") or 0)
-    old_intim = float(existing.get("intim") or 0)
-    new_fav = _clamp(
-        float(fav) if fav is not None else old_fav, FAV_MIN, FAV_MAX
-    )
-    new_intim = _clamp(
-        float(intim) if intim is not None else old_intim, INTIM_MIN, INTIM_MAX
-    )
-    stage_before = str(existing.get("stage_shown") or settings.base_stage)
-    decision = advance_stage(
-        stage_before,
-        new_fav,
-        new_intim,
-        existing.get("below_since"),
-        ts,
-        settings,
-    )
-    last_drop = existing.get("last_fav_drop_at")
-    if new_fav < old_fav:
-        last_drop = ts
-    store.update_user(
-        uid,
-        fav=new_fav,
-        intim=new_intim,
-        stage_shown=decision.stage,
-        below_since=decision.below_since,
-        last_seen_at=existing.get("last_seen_at") or ts,
-        last_fav_drop_at=last_drop,
-        streak_dir=0,
-        streak_len=0,
-        now=ts,
-    )
-    if decision.change is not None:
-        store.add_stage_log(
+        new_intim = _clamp(
+            float(intim) if intim is not None else old_intim, INTIM_MIN, INTIM_MAX
+        )
+        stage_before = str(existing.get("stage_shown") or settings.base_stage)
+        decision = advance_stage(
+            stage_before,
+            new_fav,
+            new_intim,
+            existing.get("below_since"),
+            ts,
+            settings,
+        )
+        last_drop = existing.get("last_fav_drop_at")
+        if new_fav < old_fav:
+            last_drop = ts
+        store.update_user(
             uid,
-            decision.change.from_stage,
-            decision.change.to_stage,
             fav=new_fav,
             intim=new_intim,
-            reason="手动设置",
-            created_at=ts,
+            stage_shown=decision.stage,
+            below_since=decision.below_since,
+            last_seen_at=existing.get("last_seen_at") or ts,
+            last_fav_drop_at=last_drop,
+            streak_dir=0,
+            streak_len=0,
+            now=ts,
         )
-    user = store.get_user(uid)
+        if decision.change is not None:
+            store.add_stage_log(
+                uid,
+                decision.change.from_stage,
+                decision.change.to_stage,
+                fav=new_fav,
+                intim=new_intim,
+                reason="手动设置",
+                created_at=ts,
+            )
+        user = store.get_user(uid)
     return {
         "user": user,
         "created": created,
@@ -243,10 +245,18 @@ def format_self_view(
     mood: dict[str, Any] | None = None,
     now: int | float | None = None,
 ) -> str:
-    """`/好感` 自查文本：阶段（纯阶段名）、好感/亲密数值、态度、熟识、关系定位（有则显示）、今日状态、此刻余温。"""
+    """`/好感` 自查文本：阶段（纯阶段名）、好感/亲密数值、态度、熟识、关系定位（有则显示）、今日状态、此刻余温。
+
+    尚无档案时按初始基线（settings.initial_fav / initial_intim / base_stage）显示，
+    与首次建档及动态行预览口径一致。
+    """
     data = user or {}
-    fav = float(data.get("fav") or 0)
-    intim = float(data.get("intim") or 0)
+    if user is None:
+        fav = float(getattr(settings, "initial_fav", 0.0) or 0.0)
+        intim = float(getattr(settings, "initial_intim", 0.0) or 0.0)
+    else:
+        fav = float(data.get("fav") or 0)
+        intim = float(data.get("intim") or 0)
     stage = str(data.get("stage_shown") or settings.base_stage)
     lines = [
         "洛天依这边对你的印象：",

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -130,45 +129,36 @@ def sync_thresholds(
     # 首次运行没有基线时同样执行一次归位（新库无档案，不产生实际变化）
     changes: list[tuple[str, str, str]] = []
     valid_stages = set(settings.stage_names)
-    for user in store.list_users():
-        old = str(user.get("stage_shown") or settings.base_stage)
-        fav = float(user.get("fav") or 0)
-        intim = float(user.get("intim") or 0)
-        if fav < 0 and old in valid_stages:
-            # B2：负好感用户冻结原阶段，不因配置校准而被降级（等 fav>=0 后按正常迟滞走）
-            if user.get("below_since") is not None:
-                store.update_user(user["user_id"], below_since=None, now=ts)
-            continue
-        new = eligible_stage(fav, intim, settings)
-        if new == old and user.get("below_since") is None:
-            continue
-        store.update_user(
-            user["user_id"],
-            stage_shown=new,
-            below_since=None,
-            now=ts,
-        )
-        if new != old:
-            store.add_stage_log(
+    # 整次同步单事务：门槛变更时可能改写大量用户阶段与日志，避免逐条提交与中途部分生效
+    with store.write_tx():
+        for user in store.list_users():
+            old = str(user.get("stage_shown") or settings.base_stage)
+            fav = float(user.get("fav") or 0)
+            intim = float(user.get("intim") or 0)
+            if fav < 0 and old in valid_stages:
+                # B2：负好感用户冻结原阶段，不因配置校准而被降级（等 fav>=0 后按正常迟滞走）
+                if user.get("below_since") is not None:
+                    store.update_user(user["user_id"], below_since=None, now=ts)
+                continue
+            new = eligible_stage(fav, intim, settings)
+            if new == old and user.get("below_since") is None:
+                continue
+            store.update_user(
                 user["user_id"],
-                old,
-                new,
-                fav=fav,
-                intim=intim,
-                reason="门槛变更",
-                created_at=ts,
+                stage_shown=new,
+                below_since=None,
+                now=ts,
             )
-            changes.append((user["user_id"], old, new))
-    store.set_meta(_META_THRESHOLD_SIG, signature)
+            if new != old:
+                store.add_stage_log(
+                    user["user_id"],
+                    old,
+                    new,
+                    fav=fav,
+                    intim=intim,
+                    reason="门槛变更",
+                    created_at=ts,
+                )
+                changes.append((user["user_id"], old, new))
+        store.set_meta(_META_THRESHOLD_SIG, signature)
     return changes
-
-
-def decode_meta_signature(store: Any) -> dict | None:
-    """读取上次门槛签名（调试/测试辅助）。"""
-    raw = store.get_meta(_META_THRESHOLD_SIG)
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except Exception:
-        return None
