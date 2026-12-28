@@ -4,6 +4,8 @@
 - 兜底识别全角方括号 ``【】`` / ``［］``、全角竖线 ``｜``、全角冒号 ``：``；
 - 防泄漏优先：末行独立标注、尾随内联标注、正文中的完整标注一律剥离
   （协议要求"另起一行"，但模型未照做时也不能让标注发送给用户）；
+- v2.1.7 起 bond 在 on_llm_response 只用 parse_response_tag 解析（不改文本，历史保留标注），
+  主剥离改到 on_decorating_result 发送前由 strip_chain_tags 执行；
 - 响应对象同时处理 ``result_chain`` 尾部连续 Plain 段与 ``completion_text``；
 - ``StreamingTagCleaner`` 是流式跨块清洗的休眠保护（当前框架分块响应不触发
   ``on_llm_response``，仅保留能力并按规格单测）。
@@ -205,6 +207,72 @@ def _set_completion_text(resp: object, text: str) -> None:
             setattr(resp, "completion_text", text)
         except Exception:
             pass
+
+
+def parse_response_tag(resp: object) -> TagValues | None:
+    """只解析响应中的标注，不修改响应文本。
+
+    v2.1.5+：bond 将剥离推迟到发送前（``on_decorating_result``），让 AstrBot 写入
+    会话历史的 assistant 文本保留标注；本函数只读取标签供判定记账使用。
+    """
+    chain_obj = getattr(resp, "result_chain", None)
+    chain = getattr(chain_obj, "chain", None) if chain_obj is not None else None
+    if isinstance(chain, list) and chain:
+        start = len(chain)
+        while start > 0 and _is_plain(chain[start - 1]):
+            start -= 1
+        if start < len(chain):
+            merged = "".join(
+                str(getattr(comp, "text", "")) for comp in chain[start:]
+            )
+            _body, tag = split_trailing_tag(merged)
+            if tag is not None:
+                return tag
+    text = getattr(resp, "completion_text", "")
+    if isinstance(text, str) and text:
+        _body, tag = split_trailing_tag(text)
+        if tag is not None:
+            return tag
+    return None
+
+
+def strip_chain_tags(chain: list[object]) -> tuple[TagValues | None, bool]:
+    """移除消息链所有 Plain 组件中的标注（跨连续 Plain 段合并识别）。
+
+    发送前主剥离使用；返回 (最后一个标注, 是否改动)。移除后为空的 Plain 段会丢弃。
+    """
+    if not isinstance(chain, list) or not chain:
+        return None, False
+    last_tag: TagValues | None = None
+    changed = False
+    new_chain: list[object] = []
+    i = 0
+    n = len(chain)
+    while i < n:
+        comp = chain[i]
+        if _is_plain(comp):
+            j = i
+            texts: list[str] = []
+            while j < n and _is_plain(chain[j]):
+                texts.append(str(getattr(chain[j], "text", "")))
+                j += 1
+            merged = "".join(texts)
+            body, tag = split_trailing_tag(merged)
+            if tag is not None:
+                changed = True
+                last_tag = tag
+                if body.strip():
+                    comp.text = body
+                    new_chain.append(comp)
+            else:
+                new_chain.extend(chain[i:j])
+            i = j
+        else:
+            new_chain.append(comp)
+            i += 1
+    if changed:
+        chain[:] = new_chain
+    return last_tag, changed
 
 
 def strip_response_tag(resp: object) -> TagValues | None:

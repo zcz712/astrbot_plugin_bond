@@ -62,7 +62,7 @@ from .scope_gate import ScopeGate
 from .settings import BondSettings
 from .stages import sync_thresholds
 from .store import Store
-from .tags import strip_chain_tail, strip_response_tag
+from .tags import parse_response_tag, strip_chain_tags
 
 try:  # AstrBot 4.30+ 的插件 Web 请求上下文（测试/旧框架可能没有）
     from astrbot.api.web import request as _web_request
@@ -1176,11 +1176,12 @@ class BondPlugin(Star):
             if not allowed and not injected:
                 return
 
-            # 先剥离（无论台账是否写入成功、模式/范围门是否在途变更，都不能让标注泄漏）
-            parsed = strip_response_tag(response)
+            # 只解析、不剥离：让 AstrBot 写入会话历史的 assistant 原文保留标注供模型模仿，
+            # 发送前由 on_decorating_result 统一剥离（防泄漏，且标注不进入用户消息）
+            parsed = parse_response_tag(response)
             if not allowed:
                 logger.warning(
-                    "[bond] 本轮在注入后模式或范围门发生变化：仍已剥离标注，跳过判定"
+                    "[bond] 本轮在注入后模式或范围门发生变化：跳过判定（标注将在发送前剥离）"
                 )
                 return
             if self._turn_processed(event):
@@ -1254,10 +1255,8 @@ class BondPlugin(Star):
             chain = getattr(result, "chain", None)
             if not isinstance(chain, list) or not chain:
                 return
-            _tag, changed = strip_chain_tail(chain)
+            _tag, changed = strip_chain_tags(chain)
             if changed:
-                logger.warning(
-                    "[bond] 发送前发现残余标注：主剥离可能失效，已在末行兜底清除"
-                )
+                logger.debug("[bond] 发送前已剥离回复中的标注")
         except Exception as e:
             logger.warning(f"[bond] on_decorating_result 兜底异常: {e}")
