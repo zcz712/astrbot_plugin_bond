@@ -41,7 +41,7 @@ from .admin import (
 from .dynamic import anchor_phrase, build_dynamic_line, estimate_tokens
 from .identity import request_has_identity_assertion
 from .judgment import process_judgment
-from .lm_bridge import recall_old_memories, should_recall
+from .lm_bridge import recall_old_memories, should_recall, summarize_recalled
 from .mention import (
     MentionTarget,
     build_mention_lines,
@@ -1151,6 +1151,14 @@ class BondPlugin(Star):
                         old_memory = None
                     if old_memory:
                         self._append_temp_part(req, old_memory)
+                        # 成功观测：只记条数/字数（脱敏），不含原文、查询词与凭证
+                        try:
+                            info = summarize_recalled(old_memory)
+                            logger.info(
+                                f"[bond] 旧忆注入：{info['items']} 条 / {info['chars']} 字"
+                            )
+                        except Exception:
+                            pass
             if policy.inject_fixed:
                 # M4：每轮尾部临时格式提醒（不落盘；抑制多轮历史剥离后的漏标与 im 漏写）
                 self._append_temp_part(req, FORMAT_REMINDER)

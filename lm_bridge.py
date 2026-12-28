@@ -191,6 +191,14 @@ def format_recalled(
     return text or None
 
 
+def summarize_recalled(text: Any) -> dict[str, int]:
+    """脱敏摘要：只返回【旧忆】条数与总字数，绝不包含任何原文。"""
+    value = str(text or "")
+    body = value[len(OLD_MEMORY_PREFIX):] if value.startswith(OLD_MEMORY_PREFIX) else value
+    items = [part for part in body.split("｜") if part.strip()] if body else []
+    return {"items": len(items), "chars": len(value)}
+
+
 def throttled_warn(
     logger: Any,
     state: dict[str, float] | None,
