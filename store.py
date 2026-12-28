@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS judgments (
     int_applied REAL NOT NULL DEFAULT 0,
     ev TEXT NOT NULL DEFAULT '',
     im_updated INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'main',
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_judgments_user ON judgments(user_id, created_at DESC, id DESC);
@@ -303,6 +304,16 @@ class Store:
                     "AND (ABS(fav_delta) >= ? OR ABS(int_delta) >= ?)",
                     (EVENTS_IMPORTANT_FAV_ABS, EVENTS_IMPORTANT_INT_ABS),
                 )
+        judgment_cols = self._columns_locked(self._con, "judgments")
+        if judgment_cols and "source" not in judgment_cols:
+            # v2.1.8：判定来源（main=主回复标注, missed=主回复漏标, fallback=补判补全）
+            self._con.execute(
+                "ALTER TABLE judgments ADD COLUMN source TEXT NOT NULL DEFAULT ''"
+            )
+            self._con.execute(
+                "UPDATE judgments SET source = CASE WHEN missed = 1 THEN 'missed' ELSE 'main' END "
+                "WHERE source = ''"
+            )
 
     def _migrate_v1_to_v2_locked(self) -> None:
         """v1 -> v2：先做 pre-v2 快照；备份/迁移失败保持 v1 结构不变。"""
@@ -698,16 +709,22 @@ class Store:
         ev: str = "",
         im_updated: bool | int = False,
         created_at: int | float | None = None,
+        source: str | None = None,
     ) -> int:
-        """写入一条判定台账（含漏标与观察模式记录）。"""
+        """写入一条判定台账（含漏标与观察模式记录）。
+
+        source：main=主回复标注；missed=主回复漏标（待补判/保持漏标）；fallback=补判补全。
+        未指定时按 missed 自动推断。
+        """
         uid = _require_user_id(user_id)
         ts = _ts(created_at)
+        src = str(source) if source is not None else ("missed" if missed else "main")
         with self._lock:
             cur = self._con.execute(
                 """INSERT INTO judgments
                    (user_id, umo, mode, missed, fav_raw, int_raw,
-                    fav_applied, int_applied, ev, im_updated, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    fav_applied, int_applied, ev, im_updated, source, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     uid,
                     str(umo or ""),
@@ -719,11 +736,61 @@ class Store:
                     float(int_applied),
                     str(ev or ""),
                     int(bool(im_updated)),
+                    src,
                     ts,
                 ),
             )
             self._commit_locked()
         return int(cur.lastrowid)
+
+    def get_judgment(self, judgment_id: int) -> dict[str, Any] | None:
+        """按 id 取一条判定台账；不存在返回 None。"""
+        try:
+            jid = int(judgment_id)
+        except (TypeError, ValueError):
+            return None
+        with self._lock:
+            row = self._con.execute(
+                "SELECT * FROM judgments WHERE id = ?", (jid,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def complete_judgment(
+        self,
+        judgment_id: int,
+        *,
+        fav_raw: float,
+        int_raw: float,
+        fav_applied: float,
+        int_applied: float,
+        ev: str = "",
+        im_updated: bool | int = False,
+        source: str = "fallback",
+    ) -> bool:
+        """把漏标台账（missed=1 且 source='missed'）补全为有效判定；条件更新，幂等。"""
+        try:
+            jid = int(judgment_id)
+        except (TypeError, ValueError):
+            return False
+        with self._lock:
+            cur = self._con.execute(
+                """UPDATE judgments
+                   SET missed = 0, source = ?, fav_raw = ?, int_raw = ?,
+                       fav_applied = ?, int_applied = ?, ev = ?, im_updated = ?
+                   WHERE id = ? AND missed = 1 AND source = 'missed'""",
+                (
+                    str(source),
+                    float(fav_raw),
+                    float(int_raw),
+                    float(fav_applied),
+                    float(int_applied),
+                    str(ev or ""),
+                    int(bool(im_updated)),
+                    jid,
+                ),
+            )
+            self._commit_locked()
+            return cur.rowcount > 0
 
     def list_judgments(
         self, user_id: str | None = None, limit: int = 100
@@ -1102,7 +1169,7 @@ class Store:
         )
         with self._lock:
             rows = self._con.execute(
-                """SELECT user_id, mode, missed, fav_raw, fav_applied,
+                """SELECT user_id, mode, missed, source, fav_raw, fav_applied,
                           int_raw, int_applied, created_at
                    FROM judgments WHERE created_at >= ? ORDER BY created_at ASC""",
                 (start_ts,),
@@ -1139,6 +1206,7 @@ class Store:
                     "passive_intim": 0.0,
                     "identity_hits": 0,
                     "identity_checks": 0,
+                    "fallback": 0,
                 }
             return daily_map[day]
 
@@ -1149,6 +1217,8 @@ class Store:
             if int(r["missed"] or 0):
                 b["missed"] += 1
             else:
+                if str(r["source"] or "") == "fallback":
+                    b["fallback"] += 1
                 fr, fa = float(r["fav_raw"] or 0), float(r["fav_applied"] or 0)
                 b["fav_raw_sum"] += fr
                 b["fav_applied_sum"] += fa
@@ -1191,6 +1261,7 @@ class Store:
             "passive_intim": 0.0,
             "identity_hits": 0,
             "identity_checks": 0,
+            "fallback": 0,
         }
         for day in sorted(daily_map):
             b = daily_map[day]
@@ -1202,6 +1273,9 @@ class Store:
                     "missed": b["missed"],
                     "hit_rate": rate(valid, b["judgments"]),
                     "missed_rate": rate(b["missed"], b["judgments"]),
+                    "fallback": b["fallback"],
+                    "fallback_rate": rate(b["fallback"], b["judgments"]),
+                    "main_hit_rate": rate(valid - b["fallback"], b["judgments"]),
                     "avg_fav_raw": mean(b["fav_raw_sum"], valid),
                     "avg_fav_applied": mean(b["fav_applied_sum"], valid),
                     "avg_int_applied": mean(b["int_applied_sum"], valid),
@@ -1215,7 +1289,7 @@ class Store:
                 }
             )
             for k in ("judgments", "missed", "nonzero_raw", "nonzero_applied",
-                      "budget_hits", "passive_msgs", "identity_hits", "identity_checks"):
+                      "budget_hits", "passive_msgs", "identity_hits", "identity_checks", "fallback"):
                 totals[k] += b[k]
             for k in ("fav_raw_sum", "fav_applied_sum", "int_raw_sum",
                       "int_applied_sum", "passive_intim"):
@@ -1236,6 +1310,11 @@ class Store:
                 "valid": totals["valid"],
                 "hit_rate": rate(totals["valid"], totals["judgments"]),
                 "missed_rate": rate(totals["missed"], totals["judgments"]),
+                "fallback": totals["fallback"],
+                "fallback_rate": rate(totals["fallback"], totals["judgments"]),
+                "main_hit_rate": rate(
+                    totals["valid"] - totals["fallback"], totals["judgments"]
+                ),
                 "avg_fav_raw": mean(totals["fav_raw_sum"], totals["valid"]),
                 "avg_fav_applied": mean(totals["fav_applied_sum"], totals["valid"]),
                 "avg_int_raw": mean(totals["int_raw_sum"], totals["valid"]),

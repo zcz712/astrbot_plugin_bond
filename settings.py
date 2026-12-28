@@ -82,6 +82,7 @@ class BondSettings:
     livingmemory_recall_enabled: bool
     livingmemory_recall_grant: str
     livingmemory_recall_limit: int
+    fallback_judge_enabled: bool
 
     @property
     def base_stage(self) -> str:
@@ -242,6 +243,7 @@ class BondSettings:
             livingmemory_recall_limit=max(
                 1, min(5, as_int("livingmemory_recall_limit"))
             ),
+            fallback_judge_enabled=as_bool("fallback_judge_enabled"),
         )
 
 

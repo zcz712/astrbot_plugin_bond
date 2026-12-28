@@ -58,6 +58,7 @@ def _empty_result(mode: str, missed: bool = False) -> dict[str, Any]:
         "stage_after": None,
         "stage_changed": False,
         "skipped": False,
+        "judgment_id": None,
     }
 
 
@@ -87,14 +88,17 @@ def process_judgment(
         return result
 
     if parsed is None:
-        store.add_judgment(
+        jid = store.add_judgment(
             user_id,
             umo=umo,
             mode=mode,
             missed=1,
             created_at=ts,
+            source="missed",
         )
-        return _empty_result(mode, missed=True)
+        result = _empty_result(mode, missed=True)
+        result["judgment_id"] = jid
+        return result
 
     fav_raw = parsed.fav
     int_raw = parsed.intim
@@ -102,7 +106,7 @@ def process_judgment(
 
     # 观察模式：记原始分数与事件文本，不改任何用户状态
     if mode == "observe":
-        store.add_judgment(
+        jid = store.add_judgment(
             user_id,
             umo=umo,
             mode=mode,
@@ -114,12 +118,14 @@ def process_judgment(
             ev=ev,
             im_updated=0,
             created_at=ts,
+            source="main",
         )
         result = _empty_result(mode, missed=False)
         result.update(
             fav_raw=float(fav_raw),
             int_raw=float(int_raw),
             ev=ev,
+            judgment_id=jid,
         )
         return result
 
@@ -154,6 +160,8 @@ def _process_active(
     settings: BondSettings,
     ts: int,
     day_key: str | None,
+    judgment_id: int | None = None,
+    source: str = "main",
 ) -> dict[str, Any]:
     def _run() -> dict[str, Any]:
         user = store.get_user(user_id)
@@ -434,19 +442,36 @@ def _process_active(
                 keep=settings.events_keep,
             )
 
-        store.add_judgment(
-            user_id,
-            umo=umo,
-            mode=mode,
-            missed=0,
-            fav_raw=fav_raw,
-            int_raw=int_raw,
-            fav_applied=fav_applied,
-            int_applied=int_applied,
-            ev=ev,
-            im_updated=1 if im_updated else 0,
-            created_at=ts,
-        )
+        if judgment_id is not None:
+            # 补判：回填原漏标台账（条件更新；若已被其他流程处理/不再 missed 则整轮回滚）
+            ok = store.complete_judgment(
+                judgment_id,
+                fav_raw=fav_raw,
+                int_raw=int_raw,
+                fav_applied=fav_applied,
+                int_applied=int_applied,
+                ev=ev,
+                im_updated=1 if im_updated else 0,
+                source=source,
+            )
+            if not ok:
+                raise _FallbackConflict()
+            new_judgment_id = int(judgment_id)
+        else:
+            new_judgment_id = store.add_judgment(
+                user_id,
+                umo=umo,
+                mode=mode,
+                missed=0,
+                fav_raw=fav_raw,
+                int_raw=int_raw,
+                fav_applied=fav_applied,
+                int_applied=int_applied,
+                ev=ev,
+                im_updated=1 if im_updated else 0,
+                created_at=ts,
+                source=source,
+            )
         if budget_hit:
             try:
                 store.record_daily_stat(current_day, budget_hits=1)
@@ -466,7 +491,53 @@ def _process_active(
             "stage_after": decision.stage,
             "stage_changed": decision.change is not None,
             "skipped": False,
+            "judgment_id": new_judgment_id,
+            "source": source,
         }
 
     with store.write_tx():
         return _run()
+
+class _FallbackConflict(Exception):
+    """补判回填时原漏标台账已不处于待补判状态（竞态保护）。"""
+
+
+def process_fallback_judgment(
+    store: Any,
+    user_id: str,
+    *,
+    judgment_id: int,
+    umo: str = "",
+    scope: str = "group",
+    parsed: TagValues | None,
+    settings: BondSettings,
+    now: int | float | None = None,
+    day_key: str | None = None,
+) -> dict[str, Any] | None:
+    """用补判结果回填原漏标台账并应用同一套 active 判定规则。
+
+    仅 active 模式调用；parsed 为空或回填冲突返回 None（保持原漏标）。
+    """
+    if parsed is None:
+        return None
+    ts = int(time.time() if now is None else now)
+    ev = (parsed.ev or "").strip()[:20]
+    try:
+        return _process_active(
+            store,
+            user_id,
+            umo=umo,
+            scope=scope,
+            mode="active",
+            fav_raw=parsed.fav,
+            int_raw=parsed.intim,
+            ev=ev,
+            parsed=parsed,
+            settings=settings,
+            ts=ts,
+            day_key=day_key,
+            judgment_id=judgment_id,
+            source="fallback",
+        )
+    except _FallbackConflict:
+        return None

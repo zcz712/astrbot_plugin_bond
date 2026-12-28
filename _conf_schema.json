@@ -304,5 +304,11 @@
         "hint": "范围 1~5；每条截断 60 字、带相对时间、总长 ≤180 字。",
         "type": "int",
         "default": 3
+    },
+    "fallback_judge_enabled": {
+        "description": "漏标补判（主回复漏标时辅助 LLM 补判定）",
+        "hint": "主回复未写标注时，后台用当前会话 provider 对「用户消息+回复」补判一次（fav/int/ev），回填原漏标台账并走同一套夹限/预算/事务；失败/超时保持漏标。默认开启。",
+        "type": "bool",
+        "default": true
     }
 }

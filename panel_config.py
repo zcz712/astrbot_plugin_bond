@@ -25,6 +25,7 @@ GROUP_ORDER: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "fav_decay_enabled",
             "mention_context_enabled",
             "livingmemory_recall_enabled",
+            "fallback_judge_enabled",
         ),
     ),
     (

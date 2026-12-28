@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
 import json
 import time
 import urllib.parse
@@ -40,7 +41,8 @@ from .admin import (
 )
 from .dynamic import anchor_phrase, build_dynamic_line, estimate_tokens
 from .identity import request_has_identity_assertion
-from .judgment import process_judgment
+from .fallback_judge import FALLBACK_TIMEOUT, judge_with_provider
+from .judgment import process_fallback_judgment, process_judgment
 from .lm_bridge import recall_old_memories, should_recall, summarize_recalled
 from .mention import (
     MentionTarget,
@@ -110,6 +112,9 @@ class BondPlugin(Star):
         self._gate: ScopeGate | None = None
         self._backup_task: asyncio.Task | None = None
         self._lm_warn_state: dict[str, float] = {}
+        self._fallback_tasks: set[asyncio.Task] = set()
+        self._fallback_locks: dict[str, asyncio.Lock] = {}
+        self._fallback_warn_state: dict[str, float] = {}
         global _ACTIVE_PLUGIN
         _ACTIVE_PLUGIN = weakref.ref(self)
 
@@ -254,6 +259,12 @@ class BondPlugin(Star):
             await self._stop_backup_scheduler()
         except Exception:
             pass
+        for task in list(getattr(self, "_fallback_tasks", set())):
+            try:
+                if not task.done():
+                    task.cancel()
+            except Exception:
+                pass
         if self.store:
             try:
                 self.store.close()
@@ -301,6 +312,20 @@ class BondPlugin(Star):
 
     def _event_scope(self, event: Any) -> str:
         return "group" if self._event_is_group(event) else "private"
+
+    @staticmethod
+    def _event_message_text(event: Any) -> str:
+        """提取本次事件的消息文本（用于漏标补判）。"""
+        for name in ("get_message_str", "get_message"):
+            getter = getattr(event, name, None)
+            if callable(getter):
+                try:
+                    value = getter()
+                except Exception:
+                    value = ""
+                if value:
+                    return str(value)
+        return str(getattr(event, "message_str", "") or "")
 
     @staticmethod
     def _turn_processed(event: Any) -> bool:
@@ -1236,8 +1261,142 @@ class BondPlugin(Star):
                     )
                 except Exception as e:
                     logger.warning(f"[bond] 短期情绪余温更新失败，已跳过: {e}")
+            # 方案 2：主回复漏标时，后台用辅助 LLM 补判（只补当前轮，不阻塞发送）
+            judgment_id = res.get("judgment_id") if isinstance(res, dict) else None
+            if (
+                parsed is None
+                and settings.mode == "active"
+                and bool(getattr(settings, "fallback_judge_enabled", False))
+                and judgment_id
+                and self.store is not None
+            ):
+                prev = self.store.get_user(sender)
+                self._schedule_fallback_judge(
+                    user_id=sender,
+                    user_message=self._event_message_text(event),
+                    reply_text=str(getattr(response, "completion_text", "") or ""),
+                    umo=str(getattr(event, "unified_msg_origin", "") or ""),
+                    scope=self._event_scope(event),
+                    judgment_id=int(judgment_id),
+                    ts=ts,
+                    prev_last_judged=(prev.get("last_judged_at") if prev else None),
+                )
         except Exception as e:
             logger.error(f"[bond] on_llm_response 处理异常: {e}")
+
+    # ==================== 方案 2：漏标补判（辅助 LLM 后台） ====================
+
+    def _warn_fallback(self, key: str, message: str) -> None:
+        """补判失败告警节流：同一原因 10 分钟最多一次（不含消息/回复原文）。"""
+        now = int(time.time())
+        last = self._fallback_warn_state.get(key)
+        if last is not None and now - int(last) < 600:
+            return
+        self._fallback_warn_state[key] = float(now)
+        logger.warning(message)
+
+    def _schedule_fallback_judge(self, **kwargs: Any) -> None:
+        try:
+            task = asyncio.create_task(self._run_fallback_judge(**kwargs))
+        except Exception:
+            return
+        self._fallback_tasks.add(task)
+        task.add_done_callback(self._fallback_tasks.discard)
+
+    async def _run_fallback_judge(
+        self,
+        *,
+        user_id: str,
+        user_message: str,
+        reply_text: str,
+        umo: str,
+        scope: str,
+        judgment_id: int,
+        ts: int,
+        prev_last_judged: Any,
+    ) -> None:
+        lock = self._fallback_locks.setdefault(user_id, asyncio.Lock())
+        async with lock:
+            try:
+                if not str(user_message or "").strip() or not str(reply_text or "").strip():
+                    return
+                getter = getattr(self.context, "get_using_provider", None)
+                if not callable(getter):
+                    self._warn_fallback(
+                        "provider", "[bond] 漏标补判无可用 provider，本轮保持漏标"
+                    )
+                    return
+                provider = getter(umo or None)
+                if inspect.isawaitable(provider):
+                    provider = await provider
+                if provider is None:
+                    self._warn_fallback(
+                        "provider", "[bond] 漏标补判无可用 provider，本轮保持漏标"
+                    )
+                    return
+                tag = await judge_with_provider(
+                    provider, user_message, reply_text, timeout=FALLBACK_TIMEOUT
+                )
+                if tag is None:
+                    self._warn_fallback(
+                        "invalid",
+                        "[bond] 漏标补判未得到有效判定（超时/异常/格式非法），本轮保持漏标",
+                    )
+                    return
+                if self.store is None:
+                    return
+                settings = self.settings
+                if settings.mode != "active" or not bool(
+                    getattr(settings, "fallback_judge_enabled", False)
+                ):
+                    return
+                cur = self.store.get_user(user_id)
+                cur_last = cur.get("last_judged_at") if cur else None
+                if cur_last != prev_last_judged:
+                    return  # 期间已有新判定，放弃补判避免乱序
+                res = process_fallback_judgment(
+                    self.store,
+                    user_id,
+                    judgment_id=judgment_id,
+                    umo=umo,
+                    scope=scope,
+                    parsed=tag,
+                    settings=settings,
+                    now=ts,
+                )
+                if not res:
+                    return
+                if settings.mood_enabled:
+                    try:
+                        apply_judgment_mood(
+                            self.store,
+                            settings,
+                            now=ts,
+                            fav_applied=float(res.get("fav_applied") or 0),
+                            int_applied=float(res.get("int_applied") or 0),
+                            fav_raw=float(res.get("fav_raw") or 0),
+                        )
+                    except Exception as e:
+                        logger.warning(f"[bond] 漏标补判·心情联动失败，已跳过: {e}")
+                try:
+                    apply_judgment_residual(
+                        self.store,
+                        settings,
+                        user_id=user_id,
+                        now=ts,
+                        fav_applied=float(res.get("fav_applied") or 0),
+                        fav_raw=float(res.get("fav_raw") or 0),
+                    )
+                except Exception as e:
+                    logger.warning(f"[bond] 漏标补判·余温更新失败，已跳过: {e}")
+                logger.info(
+                    f"[bond] 漏标补判：fav {tag.fav:+d}/int {tag.intim:+d}"
+                    f"（judgment_id={judgment_id}）"
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.warning(f"[bond] 漏标补判异常（{type(e).__name__}），本轮保持漏标")
 
     # ==================== 钩子：发送前末行兜底 ====================
 
