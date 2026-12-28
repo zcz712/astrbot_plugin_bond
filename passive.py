@@ -37,7 +37,13 @@ def accumulate_passive(
     user = store.get_user(user_id)
     created = False
     if user is None:
-        user = store.ensure_user(user_id, now=ts, stage=settings.base_stage)
+        user = store.ensure_user(
+            user_id,
+            now=ts,
+            stage=settings.base_stage,
+            fav=settings.initial_fav,
+            intim=settings.initial_intim,
+        )
         created = True
 
     updates: dict[str, Any] = {}

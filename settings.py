@@ -38,6 +38,8 @@ class BondSettings:
     mode: str
     stage_names: tuple[str, ...]
     thresholds: tuple[Threshold, ...]
+    initial_fav: float
+    initial_intim: float
     stage_buffer: float
     demotion_delay_days: float
     fav_change_min: float
@@ -83,7 +85,7 @@ class BondSettings:
 
     @property
     def base_stage(self) -> str:
-        return self.stage_names[0] if self.stage_names else "陌生人"
+        return self.stage_names[0] if self.stage_names else "听众"
 
     @classmethod
     def from_mapping(cls, raw: Any = None) -> "BondSettings":
@@ -194,6 +196,8 @@ class BondSettings:
             mode=normalize_mode(get("mode")),
             stage_names=stage_names,
             thresholds=tuple(thresholds),
+            initial_fav=as_float("initial_fav"),
+            initial_intim=as_float("initial_intim"),
             stage_buffer=as_float("stage_buffer"),
             demotion_delay_days=as_float("demotion_delay_days"),
             fav_change_min=as_float("fav_change_min"),

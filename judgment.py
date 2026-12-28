@@ -159,7 +159,13 @@ def _process_active(
         user = store.get_user(user_id)
         if user is None:
             # 首次建档：阶段 = 初始阶段
-            user = store.ensure_user(user_id, now=ts)
+            user = store.ensure_user(
+                user_id,
+                now=ts,
+                stage=settings.base_stage,
+                fav=settings.initial_fav,
+                intim=settings.initial_intim,
+            )
 
         stage_before = user.get("stage_shown") or settings.base_stage
         current_day = day_key or day_key_for(ts)
@@ -178,7 +184,13 @@ def _process_active(
             )
         if user is None:
             # 极旧异常数据：重新建档
-            user = store.ensure_user(user_id, now=ts)
+            user = store.ensure_user(
+                user_id,
+                now=ts,
+                stage=settings.base_stage,
+                fav=settings.initial_fav,
+                intim=settings.initial_intim,
+            )
 
         fav_now = float(user.get("fav") or 0)
         intim_now = float(user.get("intim") or 0)

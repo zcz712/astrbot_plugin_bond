@@ -435,17 +435,19 @@ class Store:
         self,
         user_id: str,
         now: int | float | None = None,
-        stage: str = "陌生人",
+        stage: str = "听众",
+        fav: float = 0.0,
+        intim: float = 0.0,
     ) -> dict[str, Any]:
-        """建档（已存在则原样返回）。首次建档阶段固定为陌生人。"""
+        """建档（已存在则原样返回）。首次建档写入给定初始阶段与初始好感/亲密。"""
         uid = _require_user_id(user_id)
         ts = _ts(now)
         with self._lock:
             self._con.execute(
                 """INSERT OR IGNORE INTO users
-                   (user_id, stage_shown, first_seen_at, last_seen_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (uid, stage, ts, ts, ts),
+                   (user_id, stage_shown, fav, intim, first_seen_at, last_seen_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (uid, stage, float(fav), float(intim), ts, ts, ts),
             )
             self._commit_locked()
             row = self._con.execute(
@@ -1221,7 +1223,7 @@ class Store:
         totals["valid"] = totals["judgments"] - totals["missed"]
         stages: dict[str, int] = {}
         for u in user_rows:
-            name = str(u["stage_shown"] or "陌生人")
+            name = str(u["stage_shown"] or "听众")
             stages[name] = stages.get(name, 0) + 1
         return {
             "days": days,

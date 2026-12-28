@@ -97,7 +97,13 @@ def set_user_values(
     existing = store.get_user(uid)
     created = existing is None
     if existing is None:
-        existing = store.ensure_user(uid, now=ts, stage=settings.base_stage)
+        existing = store.ensure_user(
+            uid,
+            now=ts,
+            stage=settings.base_stage,
+            fav=settings.initial_fav,
+            intim=settings.initial_intim,
+        )
     old_fav = float(existing.get("fav") or 0)
     old_intim = float(existing.get("intim") or 0)
     new_fav = _clamp(

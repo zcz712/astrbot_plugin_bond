@@ -399,7 +399,7 @@ function fmtTime(ts) {
   return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
 }
 function stageText(u) {
-  const st = (u && u.stage_shown) || "陌生人";
+  const st = (u && u.stage_shown) || "听众";
   return Number((u && u.fav) || 0) < 0 ? st + "（最近有点疏远）" : st;
 }
 function b64url(s) {
@@ -468,7 +468,7 @@ function renderMood(m) {
 }
 
 // ==================== 用户列表 ====================
-const DEFAULT_STAGE_ORDER = ["陌生人", "听众", "朋友", "挚友", "重要的人"];
+const DEFAULT_STAGE_ORDER = ["听众", "朋友", "挚友", "重要的人"];
 function stageRank(name) {
   const order = (STATE.stageOrder && STATE.stageOrder.length) ? STATE.stageOrder : DEFAULT_STAGE_ORDER;
   const idx = order.indexOf(String(name || ""));
@@ -1173,7 +1173,7 @@ function cfgControlHtml(f, values, secrets) {
   if (kind === "list-str" || kind === "list-num") {
     const ph = kind === "list-num"
       ? "例：1, 0.5, 0.25（逗号分隔）"
-      : (key === "stage_names" ? "例：陌生人, 听众, 朋友, 挚友, 重要的人（逗号分隔，顺序从低到高）" : "逗号分隔；留空表示无");
+      : (key === "stage_names" ? "例：听众, 朋友, 挚友, 重要的人（逗号分隔，顺序从低到高）" : "逗号分隔；留空表示无");
     return "<input type=\"text\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"" + kind + "\" value=\"" + esc(cfgListText(val)) + "\" placeholder=\"" + esc(ph) + "\">";
   }
   if (kind === "thresholds") {

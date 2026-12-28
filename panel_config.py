@@ -27,7 +27,18 @@ GROUP_ORDER: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "livingmemory_recall_enabled",
         ),
     ),
-    ("stages", "阶段与阈值", ("stage_names", "thresholds", "stage_buffer", "demotion_delay_days")),
+    (
+        "stages",
+        "阶段与阈值",
+        (
+            "stage_names",
+            "thresholds",
+            "initial_fav",
+            "initial_intim",
+            "stage_buffer",
+            "demotion_delay_days",
+        ),
+    ),
     (
         "budgets",
         "单轮与每日预算",
@@ -114,6 +125,8 @@ _INT_RANGES: dict[str, tuple[int, int]] = {
 }
 
 _FLOAT_RANGES: dict[str, tuple[float, float]] = {
+    "initial_fav": (0.0, 50.0),
+    "initial_intim": (0.0, 50.0),
     "fav_up_daily": (0.0, 100.0),
     "fav_down_daily": (0.0, 100.0),
     "intim_daily": (0.0, 100.0),
@@ -399,6 +412,35 @@ def _cross_checks(merged: dict[str, Any], clean: dict[str, Any], errors: dict[st
                             return
                     prev_fav, prev_intim = fav, intim
 
+    if (
+        "stage_names" in clean
+        or "thresholds" in clean
+        or "initial_fav" in clean
+        or "initial_intim" in clean
+    ) and "thresholds" not in errors:
+        names = merged.get("stage_names")
+        table = merged.get("thresholds")
+        if isinstance(names, list) and len(names) >= 2 and isinstance(table, dict):
+            first = table.get(str(names[1]))
+            try:
+                first_fav = float((first or {}).get("fav", 0))
+                first_intim = float((first or {}).get("intim", 0))
+                init_fav = float(merged.get("initial_fav", 0))
+                init_intim = float(merged.get("initial_intim", 0))
+            except (AttributeError, TypeError, ValueError):
+                pass
+            else:
+                if init_fav >= first_fav and init_intim >= first_intim:
+                    target = (
+                        "initial_fav"
+                        if "initial_fav" in clean
+                        else ("initial_intim" if "initial_intim" in clean else "thresholds")
+                    )
+                    errors[target] = (
+                        f"初始好感/亲密（{init_fav:g}/{init_intim:g}）不能同时达到"
+                        f"第一档「{names[1]}」门槛（{first_fav:g}/{first_intim:g}）"
+                    )
+
     for lo_key, hi_key in (
         ("fav_change_min", "fav_change_max"),
         ("int_change_min", "int_change_max"),
@@ -455,6 +497,8 @@ def warnings_for(updates: dict[str, Any]) -> list[str]:
         warnings.append(
             "阶段门槛/阶段名已变更：下次 active 请求时会自动同步阶段门槛，可能改写用户阶段并写入阶段变更日志。"
         )
+    if "initial_fav" in updates or "initial_intim" in updates:
+        warnings.append("新用户初始好感/亲密已变更：仅影响之后新建的档案，不改已有用户。")
     if "whitelist_path" in updates:
         warnings.append(
             "范围门配置路径已变更：若文件无效，范围门将全禁并告警（按设计不会退化为全放行）。"
