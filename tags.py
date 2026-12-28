@@ -30,6 +30,10 @@ _TAG_PATTERN = (
 )
 # 任意位置匹配：兜底识别模型未另起一行、或标注夹在正文中的情况（防泄漏优先）
 _TAG_RE = re.compile(_TAG_PATTERN, re.IGNORECASE)
+# 残留字段片段：模型偶尔把 |rel:…|im:… 写在闭合括号外（或整段无 fav 头），发送前/解析时一并清除
+_TAG_REMNANT_RE = re.compile(
+    r"(?:[ \t]*[|｜][ \t]*(?:ev|rel|im)[ \t]*[:：][^|\r\n]*)+[ \t]*$"
+)
 _BRACKET_OPEN = ("[", "【", "［")
 
 REL_LABEL_MAX_CHARS = 12
@@ -124,9 +128,10 @@ def _remove_tags(text: str) -> tuple[str, TagValues | None]:
         parts.append(text[cursor:start])
         cursor = end
     parts.append(text[cursor:])
-    body = "".join(parts)
-    # 清理移除标注后遗留的首尾空行与多余空行
-    body = body.rstrip()
+    body = "".join(parts).rstrip()
+    # 清理标注括号外尾部残留的 |rel:…|im:… / |ev:… 字段片段（防泄漏）
+    body = _TAG_REMNANT_RE.sub("", body).rstrip()
+    # 清理移除标注后遗留的多余空行
     body = re.sub(r"\n[ \t]*\n[ \t]*\n+", "\n\n", body)
     return body, _parse_match(matches[-1])
 
@@ -140,7 +145,7 @@ def split_trailing_tag(text: str) -> tuple[str, TagValues | None]:
     if not isinstance(text, str) or not text:
         return text, None
     body, tag = _remove_tags(text)
-    if tag is None:
+    if tag is None and body == text:
         return text, None
     return body, tag
 
