@@ -76,6 +76,7 @@ AstrBot 情感好感度插件（v2.0.0）：为每个用户维护独立的好感
 
 ## 版本
 
+- `v2.1.10`：面板统计页显示漏标补判——新增「漏标补判」卡片（补判数 / 补判率 / 主回复依从率），「标注命中率」注明含补判，每日明细新增「补判」列；配合 #27 结项。
 - `v2.1.9`：心情日历（13）——`mood.py` 新增 `CalendarProfile`、`SEASON_BY_MONTH`/`SEASON_MODIFIERS`、`FESTIVAL_SCENARIOS`/`FESTIVAL_PRIORITY`、`SOLAR_FESTIVALS`、`LUNAR_FESTIVAL_DATES`（2026–2035 预计算表）与 `calendar_profile_for_day`；`base_for_day(now, *, calendar=True)` 叠加季节修饰/节日覆盖；`ensure_mood`/`apply_judgment_mood`/`compute_mood`/`peek_mood` 读取 `mood_calendar_enabled`；`mood_snapshot.baseline` 增 `season`/`festival` 且 `scenario_key/scenario_energy/scenario_emotions` 反映有效场景；面板「今日场景」显示中文名与季节/节日；新增配置键 `mood_calendar_enabled`（默认开，48→49 键）。
 - `v2.1.8`：漏标补判（方案 2）——`fallback_judge.py` + 后台任务：`on_llm_response` 漏标（`parsed is None`）时异步调用当前会话 provider 输出 `{fav,int,ev}`，`process_fallback_judgment` 复用 active 判定（夹限/预算/同向递减/事件/印象轮数/阶段/衰减/原子事务）并回填原漏标台账；`judgments` 增 `source`（main/missed/fallback 幂等补列与回填），`stats()` 增 `fallback`/`fallback_rate`/`main_hit_rate`；新增配置键 `fallback_judge_enabled`（默认开，配置 47→48）；单用户串行锁 + last_judged 竞态保护 + 8s 超时 + 取消回收。
 - `v2.1.7`：标注解析与剥离分离（#27 方案 1）——`on_llm_response` 只解析标注、不修改回复文本，剥离改由 `on_decorating_result` 发送前执行；AstrBot 会话历史中 assistant 原文保留 `[fav:+…]` 标注供模型模仿格式，用户端发送前仍剥离、不泄漏标注。

@@ -252,7 +252,7 @@ pre.ev{white-space:pre-wrap;word-break:break-all}
     <h2>每日漂移明细</h2>
     <table>
       <thead><tr>
-        <th>日期</th><th class="num">判定</th><th class="num">命中率</th><th class="num">漏标率</th>
+        <th>日期</th><th class="num">判定</th><th class="num">命中率</th><th class="num">漏标率</th><th class="num" title="漏标后由辅助 LLM 补判成功的次数">补判</th>
         <th class="num">平均 raw</th><th class="num">平均生效</th><th class="num">非零占比</th>
         <th class="num">预算触顶</th><th class="num">在场消息</th><th class="num">在场亲密</th>
         <th class="num" title="J1 身份断言观察：命中请求数 / 已扫描请求数">身份断言</th>
@@ -852,8 +852,9 @@ function card(k, v, d) {
 function renderStats(d) {
   const t = (d && d.totals) || {};
   const cards = [
-    card("标注命中率", pct(t.hit_rate), "有效 " + (t.valid || 0) + " / 判定 " + (t.judgments || 0)),
+    card("标注命中率", pct(t.hit_rate), "有效 " + (t.valid || 0) + " / 判定 " + (t.judgments || 0) + "（含补判）"),
     card("漏标率", pct(t.missed_rate), "漏标 " + (t.missed || 0) + " 次"),
+    card("漏标补判", String(t.fallback == null ? 0 : t.fallback), "补判率 " + pct(t.fallback_rate) + " · 主回复依从 " + pct(t.main_hit_rate)),
     card("平均好感变化（生效）", fmtNum(t.avg_fav_applied), "raw 均值 " + fmtNum(t.avg_fav_raw)),
     card("好感非零占比", pct(t.nonzero_rate), "生效非零 " + pct(t.applied_nonzero_rate)),
     card("日预算触顶", String(t.budget_hits == null ? 0 : t.budget_hits), "超预算截断的轮次"),
@@ -869,6 +870,7 @@ function renderStats(d) {
     + "<td class=\"num\">" + (r.judgments || 0) + "</td>"
     + "<td class=\"num\">" + pct(r.hit_rate) + "</td>"
     + "<td class=\"num\">" + pct(r.missed_rate) + "</td>"
+    + "<td class=\"num\">" + (r.fallback || 0) + "</td>"
     + "<td class=\"num\">" + fmtNum(r.avg_fav_raw) + "</td>"
     + "<td class=\"num\">" + fmtNum(r.avg_fav_applied) + "</td>"
     + "<td class=\"num\">" + pct(r.nonzero_rate) + "</td>"
