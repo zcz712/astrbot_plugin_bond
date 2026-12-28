@@ -202,18 +202,6 @@
         "type": "list",
         "default": []
     },
-    "deep_analysis": {
-        "description": "后台深化（预留，v1 不启用）",
-        "type": "object",
-        "items": {
-            "enabled": {
-                "description": "启用后台深化",
-                "hint": "预留开关，默认关闭；v1 不调用额外模型。",
-                "type": "bool",
-                "default": false
-            }
-        }
-    },
     "backup_enabled": {
         "description": "定时备份开关",
         "hint": "开启后插件后台按间隔用 SQLite 在线备份生成快照；关闭不影响手动 /好感备份。",

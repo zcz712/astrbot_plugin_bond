@@ -1084,7 +1084,6 @@ function cfgKind(f) {
   if (!f) return "str";
   if (f.secret) return "secret";
   if (f.type === "bool") return "bool";
-  if (f.key === "deep_analysis") return "deep";
   if (f.type === "int") return "int";
   if (f.type === "float") return "float";
   if (f.type === "list") return f.key === "habit_factors" ? "list-num" : "list-str";
@@ -1160,10 +1159,6 @@ function cfgControlHtml(f, values, secrets) {
   }
   if (kind === "bool") {
     return "<label class=\"small\"><input type=\"checkbox\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"bool\"" + (val ? " checked" : "") + "> 开启</label>";
-  }
-  if (kind === "deep") {
-    const on = !!(val && val.enabled);
-    return "<label class=\"small\"><input type=\"checkbox\" id=\"" + esc(id) + "\" data-cfg=\"" + esc(key) + "\" data-cfg-kind=\"deep\"" + (on ? " checked" : "") + "> 启用后台深化</label>";
   }
   if (key === "mode") {
     const opts = ["off", "observe", "active"].map((m) => "<option value=\"" + m + "\"" + (val === m ? " selected" : "") + ">" + m + "</option>").join("");
@@ -1309,9 +1304,6 @@ function cfgCollect() {
       if (kind === "bool") {
         if (!el) continue;
         val = !!el.checked;
-      } else if (kind === "deep") {
-        if (!el) continue;
-        val = { enabled: !!el.checked };
       } else if (kind === "int" || kind === "float") {
         if (!el) continue;
         const raw = String(el.value == null ? "" : el.value).trim();
@@ -1385,8 +1377,6 @@ function cfgResetField(key) {
     if (st) st.textContent = "保存后清除";
   } else if (kind === "bool") {
     if (el) el.checked = !!val;
-  } else if (kind === "deep") {
-    if (el) el.checked = !!(val && val.enabled);
   } else if (kind === "thresholds") {
     cfgRebuildThresholds(val);
   } else if (kind === "anchors") {

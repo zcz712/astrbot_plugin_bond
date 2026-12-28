@@ -64,7 +64,6 @@ class BondSettings:
     tail_budget: int
     whitelist_path: str
     ignore_list: tuple[str, ...]
-    deep_analysis_enabled: bool
     backup_enabled: bool
     backup_interval_hours: int
     backup_keep: int
@@ -191,11 +190,6 @@ class BondSettings:
             else ()
         )
 
-        deep_raw = get("deep_analysis")
-        deep_enabled = False
-        if isinstance(deep_raw, dict):
-            deep_enabled = bool(deep_raw.get("enabled", False))
-
         return cls(
             mode=normalize_mode(get("mode")),
             stage_names=stage_names,
@@ -226,7 +220,6 @@ class BondSettings:
             tail_budget=max(1, as_int("tail_budget")),
             whitelist_path=as_str("whitelist_path"),
             ignore_list=ignore_list,
-            deep_analysis_enabled=deep_enabled,
             backup_enabled=as_bool("backup_enabled"),
             backup_interval_hours=max(1, as_int("backup_interval_hours")),
             backup_keep=max(1, as_int("backup_keep")),

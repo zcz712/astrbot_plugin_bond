@@ -78,7 +78,7 @@ GROUP_ORDER: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "同场与召回",
         ("mention_context_max", "livingmemory_recall_limit", "livingmemory_recall_grant"),
     ),
-    ("backup", "备份与预留", ("backup_interval_hours", "backup_keep", "deep_analysis")),
+    ("backup", "备份与预留", ("backup_interval_hours", "backup_keep")),
 )
 
 MODE_VALUES = ("off", "observe", "active")
@@ -260,14 +260,6 @@ def validate_value(key: str, raw: Any, spec: dict[str, Any]) -> Any:
     """按 schema 类型与语义校验单个配置项；失败抛 ValueError（中文原因）。"""
     ftype = str(spec.get("type") or "string")
 
-    if key == "deep_analysis":
-        if not isinstance(raw, dict) or set(raw) - {"enabled"}:
-            raise ValueError('需要形如 {"enabled": true/false}')
-        enabled = raw.get("enabled", False)
-        if not isinstance(enabled, bool):
-            raise ValueError("enabled 必须是布尔值")
-        return {"enabled": enabled}
-
     if ftype == "bool":
         if not isinstance(raw, bool):
             raise ValueError("必须是布尔值 true/false")
@@ -341,7 +333,7 @@ def validate_value(key: str, raw: Any, spec: dict[str, Any]) -> Any:
 
 
 def _schema_default(spec: dict[str, Any]) -> Any:
-    """schema 默认值；object 类型缺 default 时用 items 里的默认值拼出（如 deep_analysis）。"""
+    """schema 默认值；object 类型缺 default 时用 items 里的默认值拼出。"""
     default = spec.get("default")
     if default is None and str(spec.get("type")) == "object" and isinstance(spec.get("items"), dict):
         out: dict[str, Any] = {}
