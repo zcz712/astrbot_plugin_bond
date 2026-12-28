@@ -32,6 +32,7 @@ AstrBot 情感好感度插件（v2.0.0）：为每个用户维护独立的好感
 | 命令 | 权限 | 说明 |
 |---|---|---|
 | `/好感` | 范围内用户 | 查看自己的阶段、好感/亲密数值、态度、熟识、定位与今日状态 |
+| `/好感帮助` | 范围内用户 | 查看简短命令帮助（列出全部命令与管理员命令） |
 | `/设置好感 <@某人|QQ号> <值>` | 管理员 | 手动设置好感（夹限到 -100~100 并重算阶段） |
 | `/设置亲密 <@某人|QQ号> <值>` | 管理员 | 手动设置亲密（夹限到 0~100 并重算阶段） |
 | `/重置关系 <@某人|QQ号>` | 管理员 | 删除该用户的好感档案及相关事件/判定/阶段日志 |
@@ -76,6 +77,7 @@ AstrBot 情感好感度插件（v2.0.0）：为每个用户维护独立的好感
 
 ## 版本
 
+- `v2.1.12`：新增 `/好感帮助` 命令——范围门内可用（无管理员权限限制），输出简短命令帮助（`/好感` 与各管理员命令说明 + 面板入口）。
 - `v2.1.11`：标注剥离边界修复——模型偶尔把 `|rel:…|im:…` 写在 `[fav…]` 闭合括号之外（V-Mood 复验发现 1 例），现对完整标签后的尾部 `|ev/rel/im:` 残片一并清理，防泄漏且不影响正常正文（pytest 378 passed）。
 - `v2.1.10`：面板统计页显示漏标补判——新增「漏标补判」卡片（补判数 / 补判率 / 主回复依从率），「标注命中率」注明含补判，每日明细新增「补判」列；配合 #27 结项。
 - `v2.1.9`：心情日历（13）——`mood.py` 新增 `CalendarProfile`、`SEASON_BY_MONTH`/`SEASON_MODIFIERS`、`FESTIVAL_SCENARIOS`/`FESTIVAL_PRIORITY`、`SOLAR_FESTIVALS`、`LUNAR_FESTIVAL_DATES`（2026–2035 预计算表）与 `calendar_profile_for_day`；`base_for_day(now, *, calendar=True)` 叠加季节修饰/节日覆盖；`ensure_mood`/`apply_judgment_mood`/`compute_mood`/`peek_mood` 读取 `mood_calendar_enabled`；`mood_snapshot.baseline` 增 `season`/`festival` 且 `scenario_key/scenario_energy/scenario_emotions` 反映有效场景；面板「今日场景」显示中文名与季节/节日；新增配置键 `mood_calendar_enabled`（默认开，48→49 键）。

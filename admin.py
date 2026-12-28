@@ -25,6 +25,19 @@ DECAY_KIND_LABELS = {
     "intim_penalty": "冒犯扣亲密",
 }
 
+COMMAND_HELP = (
+    "【情感好感度 · 命令帮助】\n"
+    "· /好感 —— 查看自己的阶段、好感/亲密、态度与今日状态\n"
+    "管理员命令：\n"
+    "· /设置好感 <@某人|QQ号> <数值>（-100~100）\n"
+    "· /设置亲密 <@某人|QQ号> <数值>（0~100）\n"
+    "· /查看关系 <@某人|QQ号> —— 完整档案、近事与判定\n"
+    "· /重置关系 <@某人|QQ号> —— 删除该用户关系档案\n"
+    "· /好感备份 —— 立即创建备份快照\n"
+    "· /好感恢复 <文件名> —— 从备份恢复\n"
+    "面板：AstrBot 管理后台 → 插件 → 情感好感度"
+)
+
 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))

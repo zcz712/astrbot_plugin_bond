@@ -29,6 +29,7 @@ from astrbot.core.agent.message import TextPart
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 from .admin import (
+    COMMAND_HELP,
     extract_command_args,
     parse_command_target,
     fmt_num,
@@ -582,6 +583,18 @@ class BondPlugin(Star):
             )
         except Exception as e:
             logger.warning(f"[bond] /好感 处理异常: {e}")
+
+    @filter.command("好感帮助")
+    async def cmd_bond_help(self, event: AstrMessageEvent):
+        """简短命令帮助（范围门内可用；无管理员权限限制）。"""
+        try:
+            if getattr(event, "event_kind", "message") == "agent_wakeup":
+                return
+            if not self.is_event_allowed(event):
+                return
+            yield event.plain_result(COMMAND_HELP)
+        except Exception as e:
+            logger.warning(f"[bond] /好感帮助 处理异常: {e}")
 
     def _set_value_reply(self, event: Any, field: str, command: str, label: str) -> str:
         if self.store is None:
