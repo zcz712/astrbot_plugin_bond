@@ -267,8 +267,13 @@ def build_dynamic_line(
     """构造【关系】动态行（不落盘）；mood 前置【今日】，residual 加【余温】，mentions 仅群聊末尾追加【同场】。"""
     data = user or {}
     stage = str(data.get("stage_shown") or settings.base_stage)
-    fav = float(data.get("fav") or 0)
-    intim = float(data.get("intim") or 0)
+    if user is None:
+        # 尚无档案的新用户：按配置的初始基线预览（与首次建档写入的 12/10 一致）
+        fav = float(getattr(settings, "initial_fav", 0.0) or 0.0)
+        intim = float(getattr(settings, "initial_intim", 0.0) or 0.0)
+    else:
+        fav = float(data.get("fav") or 0)
+        intim = float(data.get("intim") or 0)
     last_seen = int(data.get("last_seen_at") or now)
 
     first = (
