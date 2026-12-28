@@ -3,8 +3,10 @@
 边界（PLAN v2 §5）：
 - 只在 active + 群聊 + ``should_request_impression(user)`` 为真时调用一次；
 - 只读内存服务（不写 livingmemory、不落盘、不缓存原文、不新建表）；
-- 查询词优先当前消息前 100 字（剥命令前缀），空则最近一条非私聊近事前 60 字，
-  再空则印象前 60 字；都空则跳过；
+- 查询词优先当前消息前 100 字（剥命令前缀）；当前消息很短（≤ ``SHORT_MESSAGE_CHARS``
+  字）且用户有印象时，拼为「当前消息 印象」（总长 ≤100 字）补充话题线索（v2.1.3 起，
+  依据 8b 探针：短消息单独检索易 0 命中/跑题）；当前消息为空则最近一条非私聊近事前
+  60 字，再空则印象前 60 字；都空则跳过；
 - grant 为敏感凭证：不打印、不进日志、不回显、不随异常文本输出；
 - 服务缺失 / PermissionError / ServiceUnavailableError / 超时 / 空结果 → 静默跳过，
   不影响本轮动态行与判定；WARN 按原因节流（10 分钟一次），日志不含记忆/查询/grant 原文；
@@ -29,6 +31,7 @@ RECALL_TIMEOUT = 1.5  # 初值；允许 1.0~2.0 内 v2.0.x 调参
 WARN_INTERVAL_SECONDS = 600
 MAX_QUERY_CHARS = 100
 MAX_FALLBACK_CHARS = 60
+SHORT_MESSAGE_CHARS = 8  # ≤8 字的当前消息视为「过短」，拼印象补充检索线索（8b 探针）
 MAX_ITEM_CHARS = 60
 MAX_TOTAL_CHARS = 180
 MAX_TOTAL_TOKENS = 220
@@ -82,9 +85,19 @@ def build_query(
     user: dict[str, Any] | None,
     events: list[dict[str, Any]] | None = None,
 ) -> str:
-    """构造检索查询（≤100 字当前消息；空则非私聊近事/印象 ≤60 字；都空返回 ""）。"""
+    """构造检索查询。
+
+    - 当前消息非空且 > ``SHORT_MESSAGE_CHARS`` 字：仅当前消息（≤100 字）；
+    - 当前消息 ≤ ``SHORT_MESSAGE_CHARS`` 字且用户有印象：``当前消息 印象``
+      （总长 ≤100 字），避免「想我了吗」「这么小气」这类超短消息检索跑题或 0 命中；
+    - 当前消息为空（或仅命令）：非私聊近事前 60 字 → 印象前 60 字；都空返回 ""。
+    """
     current = _collapse(_strip_command_prefix(_event_message_text(event)))
     if current:
+        impression = _collapse(user.get("impression")) if user else ""
+        if impression and len(current) <= SHORT_MESSAGE_CHARS:
+            combined = f"{current} {impression}"
+            return combined[:MAX_QUERY_CHARS].rstrip()
         return current[:MAX_QUERY_CHARS]
 
     for item in events or []:
